@@ -1,0 +1,23 @@
+:root{
+  --bg:#0D0D0D; --card:#222222; --accent:#F5F5F5; --text:#F5F5F5;
+  --muted:#9A9AA5; --border:#333333; --onetube-red:#FF0033;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,system-ui,sans-serif}
+.topbar{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--border)}
+.brand{font-weight:800;font-size:22px;letter-spacing:-.02em}
+main{max-width:720px;margin:0 auto;padding:28px 20px 48px}
+h1{font-size:28px;margin:0 0 8px}
+.muted{color:var(--muted)}
+form{display:grid;gap:14px;margin-top:20px;max-width:420px}
+label{display:grid;gap:6px;font-size:14px;font-weight:600}
+input{background:var(--card);border:1px solid var(--border);border-radius:10px;color:var(--text);padding:12px 14px;font:inherit}
+.btn{border:0;border-radius:999px;padding:11px 18px;font:inherit;font-weight:700;cursor:pointer}
+.btn-primary{background:var(--accent);color:#111}
+.btn-ghost{background:transparent;color:var(--text);border:1px solid var(--border)}
+.error{color:#ff6b81}
+.card-list{list-style:none;padding:0;margin:16px 0;display:grid;gap:10px}
+.card-list li{background:var(--card);border-radius:12px;padding:14px 16px;overflow-wrap:anywhere}
+.card-list .name{font-weight:700}
+.card-list .url{color:var(--muted);font-size:13px;margin-top:4px}
+.account-area{display:flex;gap:12px;align-items:center}
