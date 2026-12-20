@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Homeyo</title>
+<meta name="theme-color" content="#0D0D0D">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">Homeyo</div>
+  <div id="account-area" class="account-area" hidden>
+    <span id="account-email" class="muted"></span>
+    <button id="sign-out" class="btn btn-ghost" type="button">Sign out</button>
+  </div>
+</header>
+
+<main>
+  <section id="auth-view">
+    <h1>Sign in</h1>
+    <p class="muted">Use the same account as the Homeyo iOS app. Your addons, library and progress are already there.</p>
+    <form id="sign-in-form">
+      <label>Email
+        <input id="email" type="email" autocomplete="email" required placeholder="you@example.com">
+      </label>
+      <label>Password
+        <input id="password" type="password" autocomplete="current-password" required placeholder="Password">
+      </label>
+      <button class="btn btn-primary" type="submit">Sign in</button>
+      <p id="auth-error" class="error" role="alert" hidden></p>
+      <p id="auth-status" class="muted" hidden></p>
+    </form>
+  </section>
+
+  <section id="app-view" hidden>
+    <h1>Your addons</h1>
+    <p class="muted">W0 check: this list is read live from your Homeyo account.</p>
+    <p id="addons-status" class="muted">Loading addons…</p>
+    <ul id="addons-list" class="card-list"></ul>
+    <button id="reload-addons" class="btn btn-ghost" type="button">Reload</button>
+  </section>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
