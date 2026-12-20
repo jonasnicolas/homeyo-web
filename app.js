@@ -29,7 +29,7 @@ const ICONS = {
   sports: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 6H4a2 2 0 0 0 0 4h3M17 6h3a2 2 0 0 1 0 4h-3"/>',
   onetube: '<circle cx="12" cy="12" r="9"/><path d="M10 8.5l6 3.5-6 3.5z" fill="currentColor" stroke="none"/>',
   music: '<path d="M9 18V6l10-2v11"/><circle cx="7" cy="18" r="2.5"/><circle cx="17" cy="15" r="2.5"/>',
-  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>'
+  settings: '<path d="M4 8h9M19 8h1M4 16h3M11 16h9"/><circle cx="16" cy="8" r="2.4"/><circle cx="8" cy="16" r="2.4"/>'
 };
 function icon(name){
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ICONS[name] + "</svg>";
@@ -38,7 +38,7 @@ const NAV = [
   { id: "home", label: "Home", icon: "home" },
   { id: "search", label: "Search", icon: "search", phase: "Search arrives with the Discover phase, after Live TV." },
   { id: "library", label: "Library", icon: "library", phase: "Library arrives in a later phase. Your library items already sync from the iOS app." },
-  { id: "livetv", label: "Live TV", icon: "livetv", phase: "Live TV is the next phase (W2): M3U and Xtream playlists with the guide grid." },
+  { id: "livetv", label: "Live TV", icon: "livetv" },
   { id: "sports", label: "Sports", icon: "sports", phase: "Sports arrives in phase W4, with the same ESPN data as the iOS app." },
   { divider: true },
   { id: "onetube", label: "OneTube", icon: "onetube", phase: "OneTube arrives in phase W3, with YouTube embeds." },
@@ -73,8 +73,10 @@ function showSection(id){
   document.querySelectorAll("[data-nav]").forEach(el => el.classList.toggle("selected", el.dataset.nav === id));
   $("section-home").hidden = id !== "home";
   $("section-settings").hidden = id !== "settings";
+  $("section-livetv").hidden = id !== "livetv";
+  if (id === "livetv") initLiveTV();
   const other = $("section-other");
-  if (id !== "home" && id !== "settings"){
+  if (id !== "home" && id !== "settings" && id !== "livetv"){
     const item = NAV.find(n => n.id === id);
     other.hidden = false;
     $("other-title").textContent = item ? item.label : "";
@@ -435,6 +437,289 @@ $("player-close").addEventListener("click", () => {
 $("detail-back").addEventListener("click", () => showView("home"));
 $("streams-back").addEventListener("click", () => showView(currentMeta ? "detail" : "home"));
 $("reload-addons").addEventListener("click", loadAddons);
+
+/* ---------------- Live TV (W2) ----------------
+   Playlists live in this browser's localStorage (device-local for now).
+   M3U: parse #EXTINF + optional x-tvg-url EPG. Xtream: get.php m3u_plus +
+   xmltv.php EPG; .ts stream URLs are rewritten to .m3u8 for the browser. */
+const TV_KEY = "homeyo_tv_playlists";
+let tvPlaylists = [];
+let tvChannels = []; // {id, name, logo, group, url}
+let tvEpg = {}; // channelId -> [{start, stop, title}]
+let tvLoadedFor = "";
+let tvView = "list";
+
+function tvStore(){ try { tvPlaylists = JSON.parse(localStorage.getItem(TV_KEY) || "[]"); } catch (e) { tvPlaylists = []; } }
+function tvSave(){ localStorage.setItem(TV_KEY, JSON.stringify(tvPlaylists)); }
+function xtreamBase(p){ return String(p.server || "").replace(/\/$/, ""); }
+function playlistM3uUrl(p){
+  if (p.kind === "xtream") return xtreamBase(p) + "/get.php?username=" + encodeURIComponent(p.user) + "&password=" + encodeURIComponent(p.pass) + "&type=m3u_plus&output=ts";
+  return p.url;
+}
+function playlistEpgUrl(p){
+  if (p.kind === "xtream") return xtreamBase(p) + "/xmltv.php?username=" + encodeURIComponent(p.user) + "&password=" + encodeURIComponent(p.pass);
+  return p.epg || "";
+}
+function parseM3U(text){
+  const channels = [];
+  let epg = "";
+  const head = text.slice(0, 500);
+  const m = head.match(/(?:url-tvg|x-tvg-url)="([^"]+)"/);
+  if (m) epg = m[1];
+  const lines = text.split(/\r?\n/);
+  let cur = null;
+  for (const line of lines){
+    if (line.startsWith("#EXTINF")){
+      const attrs = {};
+      for (const am of line.matchAll(/([\w-]+)="([^"]*)"/g)) attrs[am[1]] = am[2];
+      const name = line.slice(line.lastIndexOf(",") + 1).trim();
+      cur = { id: attrs["tvg-id"] || name, name: name || attrs["tvg-name"] || "Channel",
+              logo: attrs["tvg-logo"] || "", group: attrs["group-title"] || "Channels", url: "" };
+    } else if (line.trim() && !line.startsWith("#") && cur){
+      cur.url = line.trim(); channels.push(cur); cur = null;
+    }
+  }
+  return { channels, epg };
+}
+function parseEpgTime(s){
+  const m = String(s || "").match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\s*([+-]\d{4})?/);
+  if (!m) return null;
+  const iso = m[1] + "-" + m[2] + "-" + m[3] + "T" + m[4] + ":" + m[5] + ":" + m[6] + (m[7] ? m[7].slice(0, 3) + ":" + m[7].slice(3) : "Z");
+  const d = new Date(iso);
+  return isNaN(d) ? null : d;
+}
+async function fetchText(url, timeoutMs = 30000){
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return await r.text();
+  } finally { clearTimeout(t); }
+}
+function parseEpg(xmlText){
+  const doc = new DOMParser().parseFromString(xmlText, "text/xml");
+  const map = {};
+  for (const p of doc.querySelectorAll("programme")){
+    const ch = p.getAttribute("channel");
+    const start = parseEpgTime(p.getAttribute("start")), stop = parseEpgTime(p.getAttribute("stop"));
+    const titleEl = p.querySelector("title");
+    if (!ch || !start || !stop) continue;
+    (map[ch] = map[ch] || []).push({ start, stop, title: titleEl ? titleEl.textContent : "" });
+  }
+  for (const k of Object.keys(map)) map[k].sort((a, b) => a.start - b.start);
+  return map;
+}
+function nowNext(chId){
+  const list = tvEpg[chId] || [];
+  const now = Date.now();
+  let cur = null, next = null;
+  for (const p of list){
+    if (p.start.getTime() <= now && p.stop.getTime() > now) cur = p;
+    else if (p.start.getTime() > now){ next = p; break; }
+  }
+  return { cur, next };
+}
+function fmtClock(d){
+  return d ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+}
+function renderPlaylistManager(){
+  const ul = $("tv-playlists"); ul.innerHTML = "";
+  for (const p of tvPlaylists){
+    const li = document.createElement("li");
+    const n = document.createElement("div"); n.className = "name"; n.textContent = p.name || (p.kind === "xtream" ? "Xtream" : "M3U");
+    const u = document.createElement("div"); u.className = "url";
+    u.textContent = p.kind === "xtream" ? xtreamBase(p) + " · " + p.user : p.url;
+    const del = document.createElement("button");
+    del.className = "btn btn-ghost"; del.type = "button"; del.textContent = "Remove"; del.style.marginTop = "10px"; del.style.height = "40px";
+    del.addEventListener("click", () => {
+      tvPlaylists = tvPlaylists.filter(x => x !== p); tvSave(); tvLoadedFor = "";
+      renderPlaylistManager(); initLiveTV(true);
+    });
+    li.appendChild(n); li.appendChild(u); li.appendChild(del); ul.appendChild(li);
+  }
+  const sel = $("tv-active"); sel.innerHTML = "";
+  tvPlaylists.forEach((p, i) => {
+    const o = document.createElement("option"); o.value = String(i);
+    o.textContent = p.name || (p.kind === "xtream" ? "Xtream" : "M3U"); sel.appendChild(o);
+  });
+}
+async function initLiveTV(force){
+  tvStore(); renderPlaylistManager();
+  const has = tvPlaylists.length > 0;
+  $("tv-setup").hidden = has;
+  $("tv-main").hidden = !has;
+  if (!has) return;
+  const idx = Number($("tv-active").value || 0);
+  const p = tvPlaylists[idx] || tvPlaylists[0];
+  const key = playlistM3uUrl(p);
+  if (!force && tvLoadedFor === key) return;
+  tvLoadedFor = key;
+  const status = $("tv-status");
+  status.textContent = "Loading playlist…";
+  tvChannels = []; tvEpg = {};
+  try {
+    const text = await fetchText(key);
+    const parsed = parseM3U(text);
+    tvChannels = parsed.channels;
+    if (p.kind !== "xtream" && parsed.epg) p.epg = parsed.epg;
+    status.textContent = tvChannels.length + " channels" + (playlistEpgUrl(p) ? " · loading guide…" : "");
+    const groups = [...new Set(tvChannels.map(c => c.group))].sort();
+    const gsel = $("tv-group");
+    gsel.innerHTML = '<option value="">All groups</option>';
+    for (const g of groups){ const o = document.createElement("option"); o.value = g; o.textContent = g; gsel.appendChild(o); }
+    renderTV();
+    const epgUrl = playlistEpgUrl(p);
+    if (epgUrl){
+      try {
+        const xml = await fetchText(epgUrl, 45000);
+        tvEpg = parseEpg(xml);
+        status.textContent = tvChannels.length + " channels · guide loaded";
+        renderTV();
+      } catch (e) { status.textContent = tvChannels.length + " channels · guide could not be loaded (" + e.message + ")"; }
+    }
+  } catch (e) {
+    status.textContent = "Playlist could not be loaded (" + (e.message || "blocked") + "). Many IPTV servers block browser access; that is what the planned proxy is for.";
+  }
+}
+function tvFiltered(){
+  const q = ($("tv-search").value || "").toLowerCase();
+  const g = $("tv-group").value || "";
+  return tvChannels.filter(c => (!g || c.group === g) && (!q || c.name.toLowerCase().includes(q)));
+}
+function channelRow(c){
+  const b = document.createElement("button");
+  b.className = "tv-channel"; b.type = "button";
+  if (c.logo){ const img = document.createElement("img"); img.loading = "lazy"; img.src = c.logo; img.alt = ""; b.appendChild(img); }
+  const wrap = document.createElement("div");
+  const nm = document.createElement("div"); nm.className = "nm"; nm.textContent = c.name;
+  wrap.appendChild(nm);
+  const { cur, next } = nowNext(c.id);
+  if (cur){
+    const np = document.createElement("div"); np.className = "np";
+    const bold = document.createElement("b"); bold.textContent = cur.title;
+    np.appendChild(bold);
+    np.appendChild(document.createTextNode(" · until " + fmtClock(cur.stop) + (next ? " · next: " + next.title : "")));
+    wrap.appendChild(np);
+  }
+  b.appendChild(wrap);
+  b.addEventListener("click", () => playLive(c));
+  return b;
+}
+function renderTV(){
+  if (tvView === "guide") renderGuide(); else renderList();
+}
+function renderList(){
+  $("tv-guide").hidden = true; $("tv-list").hidden = false;
+  const list = $("tv-list"); list.innerHTML = "";
+  const chans = tvFiltered();
+  let lastGroup = null;
+  for (const c of chans.slice(0, 600)){
+    if (c.group !== lastGroup){
+      lastGroup = c.group;
+      const h = document.createElement("div"); h.className = "tv-group-title"; h.textContent = c.group;
+      list.appendChild(h);
+    }
+    list.appendChild(channelRow(c));
+  }
+  if (!chans.length){ list.innerHTML = '<p class="muted">No channels match.</p>'; }
+}
+function renderGuide(){
+  $("tv-list").hidden = true;
+  const guide = $("tv-guide"); guide.hidden = false; guide.innerHTML = "";
+  const chans = tvFiltered().filter(c => (tvEpg[c.id] || []).length).slice(0, 80);
+  if (!chans.length){ guide.innerHTML = '<p class="muted">No guide data for these channels yet.</p>'; return; }
+  const now = new Date();
+  const winStart = new Date(now); winStart.setMinutes(0, 0, 0);
+  const HOURS = 6, PPM = 3; // px per minute
+  const width = HOURS * 60 * PPM;
+  const wrap = document.createElement("div"); wrap.className = "guide-wrap";
+  const inner = document.createElement("div"); inner.className = "guide-inner";
+  inner.style.width = (150 + width) + "px";
+  const times = document.createElement("div"); times.className = "guide-times"; times.style.position = "relative"; times.style.height = "44px";
+  const corner = document.createElement("div"); corner.className = "guide-chan"; corner.style.height = "44px"; times.appendChild(corner);
+  const trackHead = document.createElement("div"); trackHead.className = "guide-track";
+  for (let h = 0; h <= HOURS; h++){
+    const t = document.createElement("span"); t.className = "guide-time";
+    t.style.left = (h * 60 * PPM + 6) + "px";
+    const d = new Date(winStart.getTime() + h * 3600000);
+    t.textContent = fmtClock(d);
+    trackHead.appendChild(t);
+  }
+  times.appendChild(trackHead); inner.appendChild(times);
+  const nowLine = document.createElement("div"); nowLine.className = "guide-nowline";
+  nowLine.style.left = (150 + (now - winStart) / 60000 * PPM) + "px";
+  inner.appendChild(nowLine);
+  for (const c of chans){
+    const row = document.createElement("div"); row.className = "guide-row";
+    const chan = document.createElement("div"); chan.className = "guide-chan";
+    if (c.logo){ const img = document.createElement("img"); img.loading = "lazy"; img.src = c.logo; img.alt = ""; chan.appendChild(img); }
+    chan.appendChild(document.createTextNode(c.name));
+    const track = document.createElement("div"); track.className = "guide-track";
+    for (const p of tvEpg[c.id]){
+      if (p.stop < winStart || p.start > new Date(winStart.getTime() + HOURS * 3600000)) continue;
+      const b = document.createElement("button"); b.type = "button";
+      b.className = "guide-prog" + (p.start <= now && p.stop > now ? " now" : "");
+      b.style.left = Math.max(0, (p.start - winStart) / 60000 * PPM) + "px";
+      b.style.width = Math.max(44, (p.stop - p.start) / 60000 * PPM - 4) + "px";
+      b.textContent = p.title + "  " + fmtClock(p.start);
+      b.title = p.title + " · " + fmtClock(p.start) + " - " + fmtClock(p.stop);
+      b.addEventListener("click", () => playLive(c));
+      track.appendChild(b);
+    }
+    row.appendChild(chan); row.appendChild(track); inner.appendChild(row);
+  }
+  wrap.appendChild(inner); guide.appendChild(wrap);
+}
+function playLive(c){
+  const overlay = $("player-overlay"), video = $("player");
+  if (hls){ hls.destroy(); hls = null; }
+  currentPlay = null;
+  video.removeAttribute("src"); video.load(); playerNote("");
+  let url = c.url;
+  if (/\.ts(\?|$)/i.test(url)) url = url.replace(/\.ts(\?|$)/, ".m3u8$1");
+  overlay.hidden = false;
+  $("player-title").textContent = c.name;
+  if (/\.m3u8(\?|#|$)/i.test(url) && window.Hls && Hls.isSupported()){
+    hls = new Hls(); hls.loadSource(url); hls.attachMedia(video);
+    hls.on(Hls.Events.ERROR, (_e, data) => {
+      if (data && data.fatal) playerNote("This channel's stream could not be played in the browser. The server may block browser access; that is what the planned proxy is for.");
+    });
+  } else {
+    video.src = url;
+    video.onerror = () => playerNote("This channel's stream format cannot be played in the browser.");
+  }
+  video.play().catch(() => { /* user can press play */ });
+}
+$("tv-kind").addEventListener("change", () => {
+  const xt = $("tv-kind").value === "xtream";
+  $("tv-m3u-fields").hidden = xt; $("tv-xtream-fields").hidden = !xt;
+});
+$("tv-add-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const err = $("tv-form-error"); err.hidden = true;
+  const kind = $("tv-kind").value;
+  const name = $("tv-name").value.trim();
+  let p = null;
+  if (kind === "xtream"){
+    const server = $("tv-server").value.trim(), user = $("tv-user").value.trim(), pass = $("tv-pass").value;
+    if (!server || !user || !pass){ err.textContent = "Server, username and password are all required."; err.hidden = false; return; }
+    p = { kind, name: name || "Xtream", server, user, pass };
+  } else {
+    const url = $("tv-url").value.trim();
+    if (!url){ err.textContent = "Playlist URL is required."; err.hidden = false; return; }
+    p = { kind, name: name || "M3U playlist", url };
+  }
+  tvStore(); tvPlaylists.push(p); tvSave(); tvLoadedFor = "";
+  e.target.reset(); $("tv-m3u-fields").hidden = false; $("tv-xtream-fields").hidden = true;
+  initLiveTV(true);
+});
+$("tv-active").addEventListener("change", () => { tvLoadedFor = ""; initLiveTV(true); });
+$("tv-search").addEventListener("input", renderTV);
+$("tv-group").addEventListener("change", renderTV);
+$("tv-view-list").addEventListener("click", () => { tvView = "list"; $("tv-view-list").classList.add("selected"); $("tv-view-guide").classList.remove("selected"); renderTV(); });
+$("tv-view-guide").addEventListener("click", () => { tvView = "guide"; $("tv-view-guide").classList.add("selected"); $("tv-view-list").classList.remove("selected"); renderTV(); });
+$("tv-manage").addEventListener("click", () => { $("tv-main").hidden = true; $("tv-setup").hidden = false; renderPlaylistManager(); });
 
 /* ---------------- Auth ---------------- */
 $("sign-in-form").addEventListener("submit", async (e) => {
