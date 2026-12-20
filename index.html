@@ -7,61 +7,84 @@
 <meta name="theme-color" content="#0D0D0D">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
 </head>
 <body>
-<header class="topbar">
-  <div class="brand" id="brand-home">Homeyo</div>
-  <div id="account-area" class="account-area" hidden>
-    <span id="account-email" class="muted"></span>
-    <button id="sign-out" class="btn btn-ghost" type="button">Sign out</button>
-  </div>
-</header>
+<nav id="sidebar" hidden>
+  <div class="rail-spacer"></div>
+  <div class="rail-items" id="rail-items"></div>
+  <div class="rail-bottom" id="rail-bottom"></div>
+</nav>
 
-<main>
+<main id="main">
   <section id="auth-view">
-    <h1>Sign in</h1>
-    <p class="muted">Use the same account as the Homeyo iOS app. Your addons, library and progress are already there.</p>
-    <form id="sign-in-form">
-      <label>Email
-        <input id="email" type="email" autocomplete="email" required placeholder="you@example.com">
-      </label>
-      <label>Password
-        <input id="password" type="password" autocomplete="current-password" required placeholder="Password">
-      </label>
-      <button class="btn btn-primary" type="submit">Sign in</button>
-      <p id="auth-error" class="error" role="alert" hidden></p>
-      <p id="auth-status" class="muted" hidden></p>
-    </form>
+    <div class="signin-wrap">
+      <div class="wordmark">Homeyo</div>
+      <h1>Sign in</h1>
+      <p class="muted">Use the same account as the Homeyo iOS app. Your addons, library and progress are already there.</p>
+      <form id="sign-in-form">
+        <label>Email
+          <input id="email" type="email" autocomplete="email" required placeholder="you@example.com">
+        </label>
+        <label>Password
+          <input id="password" type="password" autocomplete="current-password" required placeholder="Password">
+        </label>
+        <button class="btn btn-primary" type="submit">Sign in</button>
+        <p id="auth-error" class="error" role="alert" hidden></p>
+        <p id="auth-status" class="muted" hidden></p>
+      </form>
+    </div>
   </section>
 
   <section id="app-view" hidden>
-    <div id="home-view">
-      <p id="home-status" class="muted">Loading your addons…</p>
-      <div id="continue-watching"></div>
-      <div id="catalogs"></div>
-      <details class="addons-box">
-        <summary>Your addons</summary>
-        <ul id="addons-list" class="card-list"></ul>
-        <button id="reload-addons" class="btn btn-ghost" type="button">Reload</button>
-      </details>
+    <div id="section-home">
+      <div id="hero" hidden>
+        <div class="hero-media"><img id="hero-img" alt=""><div class="hero-grad-h"></div><div class="hero-grad-v"></div></div>
+        <div class="hero-text">
+          <div id="hero-title"></div>
+          <div id="hero-meta" class="hero-meta"></div>
+          <p id="hero-desc"></p>
+        </div>
+      </div>
+
+      <div id="home-view">
+        <p id="home-status" class="muted"></p>
+        <div id="continue-watching"></div>
+        <div id="catalogs"></div>
+      </div>
+
+      <div id="detail-view" hidden>
+        <button id="detail-back" class="btn btn-ghost" type="button">‹ Back</button>
+        <div id="detail-body"></div>
+      </div>
+
+      <div id="streams-view" hidden>
+        <button id="streams-back" class="btn btn-ghost" type="button">‹ Back</button>
+        <h2 id="streams-title"></h2>
+        <p id="streams-status" class="muted">Finding streams…</p>
+        <ul id="streams-list" class="card-list"></ul>
+      </div>
     </div>
 
-    <div id="detail-view" hidden>
-      <button id="detail-back" class="btn btn-ghost" type="button">‹ Back</button>
-      <div id="detail-body"></div>
+    <div id="section-settings" hidden>
+      <h1>Settings</h1>
+      <p class="muted">Signed in as <span id="settings-email"></span></p>
+      <h2>Your addons</h2>
+      <ul id="addons-list" class="card-list"></ul>
+      <button id="reload-addons" class="btn btn-ghost" type="button">Reload</button>
+      <button id="sign-out" class="btn btn-ghost" type="button">Sign out</button>
     </div>
 
-    <div id="streams-view" hidden>
-      <button id="streams-back" class="btn btn-ghost" type="button">‹ Back</button>
-      <h2 id="streams-title"></h2>
-      <p id="streams-status" class="muted">Finding streams…</p>
-      <ul id="streams-list" class="card-list"></ul>
+    <div id="section-other" hidden>
+      <h1 id="other-title"></h1>
+      <p id="other-text" class="muted"></p>
     </div>
   </section>
 </main>
+
+<nav id="bottombar" hidden></nav>
 
 <div id="player-overlay" hidden>
   <div class="player-bar">
@@ -72,6 +95,6 @@
   <p id="player-note" class="muted" hidden></p>
 </div>
 
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>
