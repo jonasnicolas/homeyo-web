@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#0D0D0D">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
 </head>
@@ -130,6 +130,38 @@
       </div>
     </div>
 
+    <div id="section-onetube" hidden>
+      <div class="ot-header">
+        <span id="ot-clock"></span>
+        <div class="ot-title">
+          <span class="ot-mark">▶</span><span>OneTube</span>
+        </div>
+        <div class="ot-actions">
+          <form id="ot-search-form" hidden>
+            <input id="ot-search-input" type="search" placeholder="Search">
+          </form>
+          <button id="ot-search-btn" class="ot-chip-btn" type="button" aria-label="Search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-3.8-3.8"/></svg>
+          </button>
+          <button id="ot-cols-btn" class="ot-chip-btn" type="button" aria-label="Columns" title="Cards per row">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8h9M19 8h1M4 16h3M11 16h9"/><circle cx="16" cy="8" r="2.4"/><circle cx="8" cy="16" r="2.4"/></svg>
+          </button>
+          <div class="ot-account" title="YouTube sign-in is a stretch goal, not part of W3">
+            <span class="ot-avatar off">?</span><span class="ot-account-name">Sign in</span>
+          </div>
+        </div>
+      </div>
+      <div id="ot-tabs" class="ot-tabs"></div>
+      <p id="ot-error" class="ot-error" hidden></p>
+      <div id="ot-content"></div>
+      <div id="ot-watch" hidden>
+        <button id="ot-back" class="btn btn-ghost" type="button">‹ Back</button>
+        <div class="ot-player"><iframe id="ot-iframe" title="YouTube player" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
+        <h2 id="ot-watch-title"></h2>
+        <p id="ot-watch-channel" class="ot-channel"></p>
+      </div>
+    </div>
+
     <div id="section-other" hidden>
       <h1 id="other-title"></h1>
       <p id="other-text" class="muted"></p>
@@ -148,6 +180,6 @@
   <p id="player-note" class="muted" hidden></p>
 </div>
 
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
