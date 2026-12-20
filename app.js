@@ -41,7 +41,7 @@ const NAV = [
   { id: "livetv", label: "Live TV", icon: "livetv" },
   { id: "sports", label: "Sports", icon: "sports", phase: "Sports arrives in phase W4, with the same ESPN data as the iOS app." },
   { divider: true },
-  { id: "onetube", label: "OneTube", icon: "onetube", phase: "OneTube arrives in phase W3, with YouTube embeds." },
+  { id: "onetube", label: "OneTube", icon: "onetube" },
   { id: "music", label: "Music", icon: "music", phase: "Music arrives in phase W5, starting with Navidrome." }
 ];
 const NAV_BOTTOM = [{ id: "settings", label: "Settings", icon: "settings" }];
@@ -75,8 +75,10 @@ function showSection(id){
   $("section-settings").hidden = id !== "settings";
   $("section-livetv").hidden = id !== "livetv";
   if (id === "livetv") initLiveTV();
+  $("section-onetube").hidden = id !== "onetube";
+  if (id === "onetube") initOneTube();
   const other = $("section-other");
-  if (id !== "home" && id !== "settings" && id !== "livetv"){
+  if (id !== "home" && id !== "settings" && id !== "livetv" && id !== "onetube"){
     const item = NAV.find(n => n.id === id);
     other.hidden = false;
     $("other-title").textContent = item ? item.label : "";
@@ -720,6 +722,240 @@ $("tv-group").addEventListener("change", renderTV);
 $("tv-view-list").addEventListener("click", () => { tvView = "list"; $("tv-view-list").classList.add("selected"); $("tv-view-guide").classList.remove("selected"); renderTV(); });
 $("tv-view-guide").addEventListener("click", () => { tvView = "guide"; $("tv-view-guide").classList.add("selected"); $("tv-view-list").classList.remove("selected"); renderTV(); });
 $("tv-manage").addEventListener("click", () => { $("tv-main").hidden = true; $("tv-setup").hidden = false; renderPlaylistManager(); });
+
+/* ---------------- OneTube (W3) ----------------
+   Browse/search via InnerTube from the browser (same clients the iOS app
+   rotates). Playback is the YouTube IFrame embed, per the plan. Account
+   features are a stretch goal and are not in W3. */
+const OT_CLIENTS = [
+  { key: "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8",
+    context: { client: { clientName: "WEB", clientVersion: "2.20240726.00.00", hl: "en", gl: "US" } } },
+  { key: "AIzaSyA8eiZmM1FaDVjRy-df2KTyQ_vz_yYM39w",
+    context: { client: { clientName: "TVHTML5", clientVersion: "7.20240724.13.00", hl: "en", gl: "US" } } }
+];
+const OT_TABS = [
+  { id: "home", label: "Home" },
+  { id: "live", label: "Live", query: "live stream now" },
+  { id: "music", label: "Music", query: "music videos" },
+  { id: "gaming", label: "Gaming", query: "gaming videos" },
+  { id: "news", label: "News", query: "news today" },
+  { id: "sports", label: "Sports", query: "sports highlights" }
+];
+let otTab = "home";
+let otStarted = false;
+let otCols = Number(localStorage.getItem("homeyo_ot_cols") || 5);
+
+async function otPost(path, body){
+  let lastErr = null;
+  for (const c of OT_CLIENTS){
+    try {
+      const r = await fetch("https://www.youtube.com/youtubei/v1/" + path + "?key=" + c.key + "&prettyPrint=false", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ context: c.context, ...body })
+      });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return await r.json();
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error("request failed");
+}
+function otText(node){
+  if (!node) return "";
+  if (node.simpleText) return node.simpleText;
+  if (Array.isArray(node.runs)) return node.runs.map(r => r.text || "").join("");
+  return "";
+}
+function otVideo(v){
+  if (!v || !v.videoId) return null;
+  const title = otText(v.title);
+  if (!title) return null;
+  const badges = [];
+  for (const b of (v.badges || [])) if (b.metadataBadgeRenderer && b.metadataBadgeRenderer.label) badges.push(b.metadataBadgeRenderer.label);
+  const live = badges.some(x => /LIVE/i.test(x)) || (v.viewCountText && /watching/i.test(otText(v.viewCountText)) && !v.lengthText);
+  const detailBits = [otText(v.shortViewCountText) || otText(v.viewCountText), otText(v.publishedTimeText)].filter(Boolean);
+  return {
+    id: v.videoId, title,
+    channel: otText(v.shortBylineText) || otText(v.ownerText) || otText(v.longBylineText),
+    detail: detailBits.join("  ·  "),
+    duration: live ? "LIVE" : otText(v.lengthText),
+    live,
+    thumb: "https://i.ytimg.com/vi/" + v.videoId + "/hqdefault.jpg"
+  };
+}
+function otCollect(json){
+  // Returns rows: [{title, videos[]}] preserving rich-section titles where present.
+  const rows = [{ title: "", videos: [] }];
+  const seen = new Set();
+  function pushVideo(v){
+    const vid = otVideo(v);
+    if (!vid || seen.has(vid.id)) return;
+    seen.add(vid.id);
+    rows[rows.length - 1].videos.push(vid);
+  }
+  function walk(node, depth){
+    if (!node || typeof node !== "object" || depth > 40) return;
+    if (Array.isArray(node)){ for (const n of node) walk(n, depth + 1); return; }
+    if (node.richSectionRenderer){
+      const sec = node.richSectionRenderer;
+      const t = otText(sec.content && sec.content.richShelfRenderer && sec.content.richShelfRenderer.title) ||
+                otText(sec.content && sec.content.shelfRenderer && sec.content.shelfRenderer.title);
+      if (t) rows.push({ title: t, videos: [] });
+      walk(sec, depth + 1); return;
+    }
+    if (node.videoRenderer){ pushVideo(node.videoRenderer); return; }
+    if (node.compactVideoRenderer){ pushVideo(node.compactVideoRenderer); return; }
+    if (node.gridVideoRenderer){ pushVideo(node.gridVideoRenderer); return; }
+    if (node.playlistVideoRenderer){ pushVideo(node.playlistVideoRenderer); return; }
+    for (const k of Object.keys(node)) walk(node[k], depth + 1);
+  }
+  walk(json, 0);
+  return rows.filter(r => r.videos.length);
+}
+function otCard(v){
+  const b = document.createElement("button");
+  b.className = "ot-card"; b.type = "button";
+  const thumb = document.createElement("div"); thumb.className = "ot-thumb";
+  const img = document.createElement("img"); img.loading = "lazy"; img.src = v.thumb; img.alt = "";
+  thumb.appendChild(img);
+  if (v.duration){
+    const badge = document.createElement("span");
+    badge.className = "ot-badge" + (v.live ? " live" : "");
+    badge.textContent = v.duration;
+    thumb.appendChild(badge);
+  }
+  const text = document.createElement("div"); text.className = "ot-text";
+  const t = document.createElement("div"); t.className = "ot-vtitle"; t.textContent = v.title;
+  const ch = document.createElement("div"); ch.className = "ot-channel"; ch.textContent = v.channel || " ";
+  const dt = document.createElement("div"); dt.className = "ot-detail"; dt.textContent = v.detail || " ";
+  text.appendChild(t); text.appendChild(ch); text.appendChild(dt);
+  b.appendChild(thumb); b.appendChild(text);
+  b.addEventListener("click", () => otWatch(v));
+  return b;
+}
+function otCardWidth(){
+  const w = $("section-onetube").clientWidth || window.innerWidth;
+  const cols = Math.max(2, Math.min(otCols, w < 560 ? 2 : w < 900 ? 3 : otCols));
+  return Math.max(150, Math.min(340, Math.floor((w - 56 - 16 * (cols - 1)) / cols)));
+}
+function otLoading(){
+  $("ot-content").innerHTML = '<div class="ot-spinner"></div>';
+  $("ot-watch").hidden = true; $("ot-content").hidden = false;
+}
+function otMessage(title, detail, retry){
+  const c = $("ot-content"); c.innerHTML = ""; c.hidden = false; $("ot-watch").hidden = true;
+  const m = document.createElement("div"); m.className = "ot-message";
+  const t = document.createElement("div"); t.className = "mt"; t.textContent = title;
+  const d = document.createElement("div"); d.className = "md"; d.textContent = detail;
+  m.appendChild(t); m.appendChild(d);
+  if (retry){
+    const b = document.createElement("button"); b.className = "ot-tab selected"; b.type = "button"; b.textContent = "Retry";
+    b.addEventListener("click", () => otLoadTab(otTab));
+    m.appendChild(b);
+  }
+  c.appendChild(m);
+}
+function otRenderRows(rows, fallbackTitle){
+  const c = $("ot-content"); c.innerHTML = ""; c.hidden = false; $("ot-watch").hidden = true;
+  if (!rows.length){ otMessage("Nothing here", "No videos came back for this tab.", true); return; }
+  const w = otCardWidth();
+  document.documentElement.style.setProperty("--ot-card-w", w + "px");
+  for (const row of rows.slice(0, 8)){
+    const sec = document.createElement("div"); sec.className = "ot-row";
+    const h = document.createElement("h3"); h.textContent = row.title || fallbackTitle || "";
+    if (h.textContent) sec.appendChild(h);
+    const cards = document.createElement("div"); cards.className = "ot-cards";
+    for (const v of row.videos.slice(0, 15)) cards.appendChild(otCard(v));
+    sec.appendChild(cards); c.appendChild(sec);
+  }
+}
+function otRenderGrid(videos){
+  const c = $("ot-content"); c.innerHTML = ""; c.hidden = false; $("ot-watch").hidden = true;
+  if (!videos.length){ otMessage("No results", "Nothing matched that search.", false); return; }
+  const w = otCardWidth();
+  const cols = Math.max(2, Math.round(($("section-onetube").clientWidth - 56 + 14) / (w + 14)));
+  const grid = document.createElement("div"); grid.className = "ot-grid";
+  grid.style.gridTemplateColumns = "repeat(" + cols + ", 1fr)";
+  for (const v of videos.slice(0, 60)) grid.appendChild(otCard(v));
+  c.appendChild(grid);
+}
+async function otLoadTab(id){
+  otTab = id;
+  document.querySelectorAll(".ot-tab").forEach(el => el.classList.toggle("selected", el.dataset.tab === id));
+  const err = $("ot-error"); err.hidden = true;
+  otLoading();
+  const tab = OT_TABS.find(t => t.id === id);
+  try {
+    if (id === "home"){
+      const json = await otPost("browse", { browseId: "FEwhat_to_watch" });
+      otRenderRows(otCollect(json), "Home");
+    } else {
+      const json = await otPost("search", { query: tab.query });
+      const rows = otCollect(json);
+      otRenderGrid(rows.flatMap(r => r.videos));
+    }
+  } catch (e) {
+    otMessage("Could not load OneTube", "YouTube blocked the browser request (" + (e.message || "failed") + "). If this keeps happening, the fix is the proxy from the plan; tell Muse.", true);
+  }
+}
+async function otSearch(q){
+  if (!q) return;
+  otTab = "search";
+  document.querySelectorAll(".ot-tab").forEach(el => el.classList.remove("selected"));
+  otLoading();
+  try {
+    const json = await otPost("search", { query: q });
+    const rows = otCollect(json);
+    otRenderGrid(rows.flatMap(r => r.videos));
+  } catch (e) {
+    otMessage("Search failed", "YouTube blocked the browser request (" + (e.message || "failed") + ").", true);
+  }
+}
+function otWatch(v){
+  $("ot-content").hidden = true;
+  const w = $("ot-watch"); w.hidden = false;
+  $("ot-watch-title").textContent = v.title;
+  $("ot-watch-channel").textContent = v.channel || "";
+  $("ot-iframe").src = "https://www.youtube-nocookie.com/embed/" + v.id + "?autoplay=1&rel=0";
+  window.scrollTo(0, 0);
+}
+function otTickClock(){
+  const el = $("ot-clock");
+  if (el) el.textContent = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+function initOneTube(){
+  otTickClock();
+  if (otStarted) return;
+  otStarted = true;
+  const tabs = $("ot-tabs"); tabs.innerHTML = "";
+  for (const t of OT_TABS){
+    const b = document.createElement("button");
+    b.className = "ot-tab" + (t.id === otTab ? " selected" : ""); b.type = "button";
+    b.dataset.tab = t.id; b.textContent = t.label;
+    b.addEventListener("click", () => otLoadTab(t.id));
+    tabs.appendChild(b);
+  }
+  setInterval(otTickClock, 30000);
+  otLoadTab("home");
+}
+$("ot-search-btn").addEventListener("click", () => {
+  const f = $("ot-search-form");
+  f.hidden = !f.hidden;
+  if (!f.hidden) $("ot-search-input").focus();
+});
+$("ot-search-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  otSearch($("ot-search-input").value.trim());
+});
+$("ot-cols-btn").addEventListener("click", () => {
+  otCols = otCols >= 5 ? 3 : otCols + 1;
+  localStorage.setItem("homeyo_ot_cols", String(otCols));
+  if (otTab === "home") otLoadTab("home");
+});
+$("ot-back").addEventListener("click", () => {
+  $("ot-iframe").src = "";
+  $("ot-watch").hidden = true; $("ot-content").hidden = false;
+});
 
 /* ---------------- Auth ---------------- */
 $("sign-in-form").addEventListener("submit", async (e) => {
