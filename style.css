@@ -5,10 +5,11 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,system-ui,sans-serif}
-.topbar{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--border)}
-.brand{font-weight:800;font-size:22px;letter-spacing:-.02em}
-main{max-width:720px;margin:0 auto;padding:28px 20px 48px}
+.topbar{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg);z-index:5}
+.brand{font-weight:800;font-size:22px;letter-spacing:-.02em;cursor:pointer}
+main{max-width:1100px;margin:0 auto;padding:28px 20px 48px}
 h1{font-size:28px;margin:0 0 8px}
+h2{font-size:20px;margin:22px 0 10px}
 .muted{color:var(--muted)}
 form{display:grid;gap:14px;margin-top:20px;max-width:420px}
 label{display:grid;gap:6px;font-size:14px;font-weight:600}
@@ -22,3 +23,22 @@ input{background:var(--card);border:1px solid var(--border);border-radius:10px;c
 .card-list .name{font-weight:700}
 .card-list .url{color:var(--muted);font-size:13px;margin-top:4px}
 .account-area{display:flex;gap:12px;align-items:center}
+.rail{display:flex;gap:12px;overflow-x:auto;padding:4px 0 12px;scroll-snap-type:x mandatory}
+.poster-card{flex:0 0 118px;scroll-snap-align:start;cursor:pointer;background:none;border:0;color:var(--text);text-align:left;padding:0;font:inherit}
+.poster-card img{width:118px;height:177px;object-fit:cover;border-radius:12px;background:var(--card);display:block}
+.poster-card .t{font-size:13px;font-weight:600;margin-top:6px;line-height:1.25}
+.poster-card .y{font-size:12px;color:var(--muted)}
+.addons-box{margin-top:28px;border-top:1px solid var(--border);padding-top:14px}
+.addons-box summary{cursor:pointer;font-weight:700}
+.detail-hero{display:flex;gap:20px;flex-wrap:wrap;margin-top:16px}
+.detail-hero img{width:180px;height:270px;object-fit:cover;border-radius:12px;background:var(--card)}
+.detail-meta{flex:1;min-width:240px}
+.chip{display:inline-block;background:var(--card);border:1px solid var(--border);border-radius:999px;padding:3px 10px;font-size:12px;margin:0 6px 6px 0}
+.episodes{display:grid;gap:8px;margin-top:10px}
+.stream-item{cursor:pointer;width:100%;text-align:left;background:var(--card);border:0;border-radius:12px;padding:14px 16px;color:var(--text);font:inherit}
+.stream-item .name{font-weight:700}
+.stream-item .title{color:var(--muted);font-size:13px;margin-top:4px;white-space:pre-wrap}
+#player-overlay{position:fixed;inset:0;background:#000;z-index:20;display:flex;flex-direction:column}
+.player-bar{display:flex;justify-content:space-between;align-items:center;padding:12px 16px}
+#player{width:100%;flex:1;background:#000;min-height:0}
+#player-note{padding:10px 16px}
