@@ -3,6 +3,7 @@
   --muted:#9A9AA5; --border:#333333; --onetube-red:#FF0033;
 }
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,system-ui,sans-serif}
 .topbar{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--border)}
 .brand{font-weight:800;font-size:22px;letter-spacing:-.02em}
