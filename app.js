@@ -35,11 +35,20 @@ async function fetchJSON(url, timeoutMs = 15000){
 
 // A stored addon URL is the manifest URL (…/manifest.json, config may live in
 // the path or query). Derive the endpoint base + query suffix from it.
+// Stored URLs are not always clean: one of Jonas's carries a trailing "%60"
+// (an encoded backtick pasted in the iOS app). Sanitize instead of crashing:
+// cut everything after "manifest.json" except a real query string.
 function parseAddonUrl(raw){
-  let manifestUrl = raw.trim();
-  if (!/manifest\.json/.test(manifestUrl)) manifestUrl = manifestUrl.replace(/\/?$/, "/manifest.json");
-  const m = manifestUrl.match(/^(.*?)manifest\.json(\?.*)?$/);
-  return { manifestUrl, base: m[1], query: m[2] || "" };
+  let u = String(raw || "").trim();
+  const idx = u.indexOf("manifest.json");
+  if (idx === -1){
+    const base = u.replace(/\/?$/, "/");
+    return { manifestUrl: base + "manifest.json", base, query: "" };
+  }
+  const base = u.slice(0, idx);
+  const rest = u.slice(idx + "manifest.json".length);
+  const query = rest.startsWith("?") ? rest : "";
+  return { manifestUrl: base + "manifest.json" + query, base, query };
 }
 function endpoint(addon, path){ return addon.base + path + addon.query; }
 
@@ -49,7 +58,16 @@ function resourceNames(manifest){
 }
 function supports(manifest, name){ return resourceNames(manifest).includes(name); }
 
+let loadInProgress = false;
 async function loadAddons(){
+  if (loadInProgress) return;
+  loadInProgress = true;
+  try { await loadAddonsInner(); }
+  catch (e){ homeStatus.textContent = "Something went wrong loading your addons: " + (e.message || e); }
+  finally { loadInProgress = false; }
+}
+
+async function loadAddonsInner(){
   homeStatus.textContent = "Loading your addons…";
   addonsList.innerHTML = ""; catalogsEl.innerHTML = "";
   const { data, error } = await client.from("addons").select("*").order("position", { ascending: true });
@@ -343,13 +361,17 @@ $("sign-in-form").addEventListener("submit", async (e) => {
 });
 $("sign-out").addEventListener("click", async () => { await client.auth.signOut(); });
 
+let loadedForUser = null;
 function render(sess){
   session = sess;
   const signedIn = !!sess;
   authView.hidden = signedIn;
   appView.hidden = !signedIn;
   accountArea.hidden = !signedIn;
-  if (signedIn){ accountEmail.textContent = sess.user.email || ""; showView("home"); loadAddons(); }
+  if (signedIn){
+    accountEmail.textContent = sess.user.email || ""; showView("home");
+    if (loadedForUser !== sess.user.id){ loadedForUser = sess.user.id; loadAddons(); }
+  } else { loadedForUser = null; }
 }
 client.auth.onAuthStateChange((_e, sess) => render(sess));
 client.auth.getSession().then(({ data }) => render(data.session));
