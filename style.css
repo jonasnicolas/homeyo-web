@@ -38,8 +38,8 @@ h2{font-size:16px;line-height:24px;font-weight:600;margin:0}
 .wordmark{font-size:36px;font-weight:800;letter-spacing:-.02em;margin-bottom:28px}
 form{display:grid;gap:14px;margin-top:20px}
 label{display:grid;gap:6px;font-size:14px;font-weight:500}
-input{background:var(--card);border:1px solid var(--border);border-radius:12px;color:var(--text);padding:0 14px;height:52px;font:inherit}
-input:focus{outline:2px solid #fff;outline-offset:0}
+input,select{background:var(--card);border:1px solid var(--border);border-radius:12px;color:var(--text);padding:0 14px;height:52px;font:inherit}
+input:focus,select:focus{outline:2px solid #fff;outline-offset:0}
 
 /* ---------- Buttons / chips ---------- */
 .btn{border:1px solid var(--border);border-radius:12px;height:52px;padding:0 18px;font-weight:600;cursor:pointer;background:var(--surface);color:var(--text)}
@@ -106,6 +106,35 @@ input:focus{outline:2px solid #fff;outline-offset:0}
 .player-bar .btn{height:44px}
 #player{width:100%;flex:1;background:#000;min-height:0}
 #player-note{padding:10px 16px}
+
+/* ---------- Live TV (W2) ---------- */
+#section-livetv{padding:28px var(--rail-pad) 48px}
+#tv-add-form{max-width:480px}
+.tv-toolbar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:18px 0 6px}
+.tv-toolbar select,.tv-toolbar input{height:44px}
+.tv-toolbar .btn{height:44px}
+.tv-toggle{display:flex;gap:8px}
+.tv-toggle .btn.selected{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.tv-group-title{font-size:16px;font-weight:600;margin:22px 0 10px}
+.tv-channel{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:var(--card);border:0;border-radius:12px;padding:10px 14px;color:var(--text);cursor:pointer;margin-bottom:8px}
+.tv-channel:hover{box-shadow:0 0 0 2px #fff}
+.tv-channel img{width:54px;height:38px;object-fit:contain;background:var(--surface);border-radius:8px;flex:none}
+.tv-channel .nm{font-weight:600}
+.tv-channel .np{color:var(--text2);font-size:12px;line-height:16px;margin-top:2px}
+.tv-channel .np b{color:var(--text);font-weight:500}
+.guide-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:12px;margin-top:12px}
+.guide-inner{position:relative}
+.guide-row{display:flex;border-bottom:1px solid var(--border);min-height:52px}
+.guide-chan{flex:0 0 150px;position:sticky;left:0;background:var(--bg-elev);padding:8px 10px;font-size:13px;font-weight:600;z-index:2;display:flex;align-items:center;gap:8px}
+.guide-chan img{width:34px;height:24px;object-fit:contain}
+.guide-track{position:relative;flex:1}
+.guide-prog{position:absolute;top:6px;bottom:6px;background:var(--surface-var);border-radius:8px;padding:6px 8px;font-size:12px;line-height:16px;overflow:hidden;cursor:pointer;border:0;color:var(--text);text-align:left}
+.guide-prog.now{background:var(--focus-bg)}
+.guide-prog:hover{box-shadow:0 0 0 2px #fff}
+.guide-nowline{position:absolute;top:0;bottom:0;width:2px;background:var(--yt-red);z-index:3;pointer-events:none}
+.guide-times{display:flex;border-bottom:1px solid var(--border)}
+.guide-times .guide-chan{background:var(--bg)}
+.guide-time{position:absolute;top:14px;font-size:12px;color:var(--text2)}
 
 /* ---------- Compact (phone): bottom bar, 20px insets (iOS port deviation) ---------- */
 @media (max-width:720px){
