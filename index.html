@@ -9,10 +9,11 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
 </head>
 <body>
 <header class="topbar">
-  <div class="brand">Homeyo</div>
+  <div class="brand" id="brand-home">Homeyo</div>
   <div id="account-area" class="account-area" hidden>
     <span id="account-email" class="muted"></span>
     <button id="sign-out" class="btn btn-ghost" type="button">Sign out</button>
@@ -37,13 +38,39 @@
   </section>
 
   <section id="app-view" hidden>
-    <h1>Your addons</h1>
-    <p class="muted">W0 check: this list is read live from your Homeyo account.</p>
-    <p id="addons-status" class="muted">Loading addons…</p>
-    <ul id="addons-list" class="card-list"></ul>
-    <button id="reload-addons" class="btn btn-ghost" type="button">Reload</button>
+    <div id="home-view">
+      <p id="home-status" class="muted">Loading your addons…</p>
+      <div id="continue-watching"></div>
+      <div id="catalogs"></div>
+      <details class="addons-box">
+        <summary>Your addons</summary>
+        <ul id="addons-list" class="card-list"></ul>
+        <button id="reload-addons" class="btn btn-ghost" type="button">Reload</button>
+      </details>
+    </div>
+
+    <div id="detail-view" hidden>
+      <button id="detail-back" class="btn btn-ghost" type="button">‹ Back</button>
+      <div id="detail-body"></div>
+    </div>
+
+    <div id="streams-view" hidden>
+      <button id="streams-back" class="btn btn-ghost" type="button">‹ Back</button>
+      <h2 id="streams-title"></h2>
+      <p id="streams-status" class="muted">Finding streams…</p>
+      <ul id="streams-list" class="card-list"></ul>
+    </div>
   </section>
 </main>
+
+<div id="player-overlay" hidden>
+  <div class="player-bar">
+    <span id="player-title"></span>
+    <button id="player-close" class="btn btn-ghost" type="button">✕ Close</button>
+  </div>
+  <video id="player" controls playsinline></video>
+  <p id="player-note" class="muted" hidden></p>
+</div>
 
 <script src="app.js"></script>
 </body>
