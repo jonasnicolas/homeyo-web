@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#0D0D0D">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
 </head>
@@ -77,6 +77,59 @@
       <button id="sign-out" class="btn btn-ghost" type="button">Sign out</button>
     </div>
 
+    <div id="section-livetv" hidden>
+      <h1>Live TV</h1>
+      <div id="tv-setup">
+        <p class="muted">Add a playlist to this device. Playlists are stored in this browser only, they do not sync yet.</p>
+        <form id="tv-add-form">
+          <label>Type
+            <select id="tv-kind">
+              <option value="m3u">M3U playlist URL</option>
+              <option value="xtream">Xtream Codes</option>
+            </select>
+          </label>
+          <label>Name
+            <input id="tv-name" type="text" placeholder="My playlist">
+          </label>
+          <div id="tv-m3u-fields">
+            <label>Playlist URL
+              <input id="tv-url" type="url" placeholder="https://…/playlist.m3u">
+            </label>
+          </div>
+          <div id="tv-xtream-fields" hidden>
+            <label>Server
+              <input id="tv-server" type="url" placeholder="http://server:8080">
+            </label>
+            <label>Username
+              <input id="tv-user" type="text" autocomplete="off">
+            </label>
+            <label>Password
+              <input id="tv-pass" type="password" autocomplete="off">
+            </label>
+          </div>
+          <button class="btn btn-primary" type="submit">Add playlist</button>
+          <p id="tv-form-error" class="error" hidden></p>
+        </form>
+        <ul id="tv-playlists" class="card-list"></ul>
+      </div>
+
+      <div id="tv-main" hidden>
+        <div class="tv-toolbar">
+          <select id="tv-active"></select>
+          <div class="tv-toggle">
+            <button id="tv-view-list" class="btn btn-ghost selected" type="button">List</button>
+            <button id="tv-view-guide" class="btn btn-ghost" type="button">Guide</button>
+          </div>
+          <input id="tv-search" type="search" placeholder="Search channels">
+          <select id="tv-group"><option value="">All groups</option></select>
+          <button id="tv-manage" class="btn btn-ghost" type="button">Playlists</button>
+        </div>
+        <p id="tv-status" class="muted"></p>
+        <div id="tv-list"></div>
+        <div id="tv-guide" hidden></div>
+      </div>
+    </div>
+
     <div id="section-other" hidden>
       <h1 id="other-title"></h1>
       <p id="other-text" class="muted"></p>
@@ -95,6 +148,6 @@
   <p id="player-note" class="muted" hidden></p>
 </div>
 
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
