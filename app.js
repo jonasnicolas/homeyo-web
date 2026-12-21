@@ -845,55 +845,73 @@ function renderGuide(){
 }
 /* Stream URL candidates, tried in order. Xtream panels hand out .ts
    URLs (rewritten to .m3u8, the same streams over HLS) and sometimes
-   extension-less URLs (same trick). An http-only panel is the hard
-   wall: the page is https, so the browser blocks insecure streams;
-   upgrading the URL to https works on panels that listen on both. */
+   extension-less URLs (same trick). An http-only panel is blocked by
+   the browser inside the https page, so after the direct and https
+   attempts the HLS stream is routed through the account proxy
+   (Jonas's call, 2026-12-21): the function fetches the panel server-
+   side and rewrites the playlist so segments follow the same path. */
 function liveCandidates(c){
   const out = [];
-  const push = (u) => { if (u && !out.includes(u)) out.push(u); };
+  const seen = new Set();
+  const push = (url, proxy) => {
+    const k = (proxy ? "p:" : "d:") + url;
+    if (url && !seen.has(k)){ seen.add(k); out.push({ url, proxy }); }
+  };
   const url = c.url || "";
   let m3 = url;
   if (/\.ts(\?|$)/i.test(m3)) m3 = m3.replace(/\.ts(\?|$)/, ".m3u8$1");
   else if (tvActivePlaylist && tvActivePlaylist.kind === "xtream" && !/\.[a-z0-9]{2,5}(\?|#|$)/i.test(m3)) m3 = m3 + ".m3u8";
-  push(m3);
-  if (m3.startsWith("http://")) push("https://" + m3.slice(7));
-  push(url);
-  if (url.startsWith("http://")) push("https://" + url.slice(7));
+  push(m3, false);
+  if (m3.startsWith("http://")) push("https://" + m3.slice(7), false);
+  if (/\.m3u8(\?|#|$)/i.test(m3)) push(m3, true);
+  push(url, false);
+  if (url.startsWith("http://")) push("https://" + url.slice(7), false);
   return out;
 }
 function liveFailMsg(url){
-  if (url.startsWith("http://")) return "This channel could not be played: its server is http-only, and browsers block insecure streams inside an https page. If your panel also answers on https, re-add the login with the https address; otherwise this one needs the native app.";
+  if (url.startsWith("http://")) return "This channel could not be played, even through the proxy. The panel may be down, out of connections, or refusing the stream right now.";
   return "This channel's stream could not be played in the browser. The server may refuse browser playback or use a format the browser cannot decode; the native app is the fallback for this one.";
 }
-function playLive(c){
+async function playLive(c){
   const overlay = $("player-overlay"), video = $("player");
   if (hls){ hls.destroy(); hls = null; }
   currentPlay = null;
   video.removeAttribute("src"); video.load(); playerNote("");
   overlay.hidden = false;
   $("player-title").textContent = c.name;
+  let sbToken = "";
+  try { const { data } = await client.auth.getSession(); sbToken = data && data.session ? data.session.access_token : ""; } catch (e) { /* proxy attempt will fail over */ }
   const candidates = liveCandidates(c);
   let idx = 0, settled = false;
   const fail = () => {
     if (settled) return;
     idx++;
     if (idx < candidates.length) attempt();
-    else { settled = true; playerNote(liveFailMsg(candidates[0])); }
+    else { settled = true; playerNote(liveFailMsg(candidates[0].url)); }
   };
   const attempt = () => {
-    const url = candidates[idx];
+    const cand = candidates[idx];
     if (hls){ hls.destroy(); hls = null; }
     video.onerror = null; video.oncanplay = null;
     video.removeAttribute("src"); video.load();
-    if (/\.m3u8(\?|#|$)/i.test(url) && window.Hls && Hls.isSupported()){
-      hls = new Hls(); hls.loadSource(url); hls.attachMedia(video);
+    if (/\.m3u8(\?|#|$)/i.test(cand.url) && window.Hls && Hls.isSupported()){
+      const cfg = {};
+      let src = cand.url;
+      if (cand.proxy){
+        src = PROXY_URL + "?url=" + encodeURIComponent(cand.url);
+        cfg.xhrSetup = (xhr) => {
+          xhr.setRequestHeader("Authorization", "Bearer " + sbToken);
+          xhr.setRequestHeader("apikey", SUPABASE_ANON_KEY);
+        };
+      }
+      hls = new Hls(cfg); hls.loadSource(src); hls.attachMedia(video);
       hls.on(Hls.Events.ERROR, (_e, data) => { if (data && data.fatal) fail(); });
       hls.on(Hls.Events.MANIFEST_PARSED, () => { settled = true; playerNote(""); });
-    } else {
-      video.src = url;
+    } else if (!cand.proxy) {
+      video.src = cand.url;
       video.onerror = fail;
       video.oncanplay = () => { settled = true; playerNote(""); };
-    }
+    } else { fail(); return; }
     video.play().catch(() => { /* user can press play */ });
   };
   attempt();
