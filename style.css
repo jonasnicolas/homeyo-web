@@ -320,9 +320,9 @@ input:focus,select:focus{outline:2px solid #fff;outline-offset:0}
 .ym-integ{background:var(--card);border-radius:12px;padding:14px 16px;margin-bottom:10px}
 .ym-integ .t{font-weight:700}
 .ym-integ .d{color:var(--text2);font-size:13px;margin-top:3px}
-#ym-mini{position:fixed;left:0;right:0;bottom:64px;z-index:11;background:var(--bg-elev);border-top:1px solid var(--border);align-items:center;gap:12px;padding:10px 16px}
+#ym-mini{position:fixed;left:12px;right:12px;bottom:78px;z-index:11;background:var(--bg-elev);border:1px solid var(--border);border-radius:18px;box-shadow:0 10px 30px rgba(0,0,0,.5);align-items:center;gap:12px;padding:10px 14px}
 #ym-mini:not([hidden]){display:flex}
-@media (min-width:721px){ #ym-mini{left:72px;bottom:0} }
+@media (min-width:721px){ #ym-mini{left:auto;right:24px;bottom:24px;width:min(430px,calc(100vw - 120px))} }
 #ym-mini img{width:44px;height:44px;border-radius:8px;object-fit:cover;background:var(--card)}
 #ym-mini-title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #ym-mini-artist{color:var(--text2);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
