@@ -209,6 +209,37 @@ input:focus,select:focus{outline:2px solid #fff;outline-offset:0}
 .sp-live{color:var(--yt-red);font-weight:700}
 .sp-watch{margin-top:10px;height:40px}
 
+/* ---------- Music (W5, Navidrome/Subsonic) ---------- */
+#section-music{padding:28px var(--rail-pad) 120px}
+#mu-form{max-width:480px}
+.mu-toolbar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:16px 0 6px}
+.mu-toolbar .btn{height:44px}
+#mu-search-form input{height:44px}
+.mu-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:16px;margin-top:14px}
+.mu-album{background:none;border:0;color:var(--text);cursor:pointer;text-align:left;padding:0}
+.mu-album img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;background:var(--card);display:block}
+.mu-album:hover img{box-shadow:0 0 0 2px #fff}
+.mu-album .an{font-weight:600;margin-top:8px;font-size:14px;line-height:18px}
+.mu-album .aa{color:var(--text2);font-size:12px;margin-top:2px}
+.mu-track{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:var(--card);border:0;border-radius:12px;padding:10px 14px;color:var(--text);cursor:pointer;margin-bottom:8px}
+.mu-track:hover{box-shadow:0 0 0 2px #fff}
+.mu-track.playing{box-shadow:0 0 0 2px var(--yt-red)}
+.mu-track .tt{flex:1}
+.mu-track .tt .t{display:block;font-weight:600}
+.mu-track .tt .a{display:block;color:var(--text2);font-size:12px;margin-top:2px}
+.mu-track .dur{color:var(--text2);font-size:12px}
+.mu-star{background:none;border:0;color:var(--text3);font-size:18px;cursor:pointer;padding:4px}
+.mu-star.on{color:#FFD60A}
+#mu-player{position:fixed;left:0;right:0;bottom:64px;z-index:11;background:var(--bg-elev);border-top:1px solid var(--border);align-items:center;gap:12px;padding:10px 16px}
+#mu-player:not([hidden]){display:flex}
+@media (min-width:721px){ #mu-player{left:72px;bottom:0} }
+#mu-player img{width:44px;height:44px;border-radius:8px;object-fit:cover;background:var(--card)}
+.mu-meta{flex:1;min-width:0}
+#mu-title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mu-artist{color:var(--text2);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mu-btn{width:44px;height:44px;border-radius:50%;border:0;background:var(--card);color:var(--text);font-size:16px;cursor:pointer;flex:none}
+.mu-btn:hover{box-shadow:0 0 0 2px #fff}
+
 /* ---------- Compact (phone): bottom bar, 20px insets (iOS port deviation) ---------- */
 @media (max-width:720px){
   :root{--rail-pad:20px}
