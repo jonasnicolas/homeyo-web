@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#0D0D0D">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=17">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
 </head>
@@ -179,18 +179,30 @@
         <input id="ym-search" type="search" placeholder="Search songs, artists">
         <button class="btn btn-primary" type="submit">Search</button>
       </form>
-      <div id="ym-chips" class="sp-chips"></div>
+      <button id="ym-home-btn" class="btn btn-ghost" type="button" hidden>‹ Music home</button>
       <div id="ym-player-wrap" hidden>
-        <div class="ot-player"><iframe id="ym-iframe" title="Music player" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
+        <div class="ot-player"><div id="ym-yt"></div></div>
         <div class="ym-nowrow">
-          <div id="ym-now"> </div>
-          <div class="ym-step">
-            <button id="ym-prev" class="mu-btn" type="button" aria-label="Previous">⏮</button>
-            <button id="ym-next" class="mu-btn" type="button" aria-label="Next">⏭</button>
+          <div class="ym-nowmeta">
+            <div id="ym-now"> </div>
+            <div id="ym-now-sub"> </div>
           </div>
         </div>
+        <div class="ym-seekrow">
+          <span id="ym-cur">0:00</span>
+          <input id="ym-seek" type="range" min="0" max="1000" value="0">
+          <span id="ym-dur">0:00</span>
+        </div>
+        <div class="ym-transport">
+          <button id="ym-prev" class="mu-btn" type="button" aria-label="Previous">⏮</button>
+          <button id="ym-playbtn" class="mu-btn ym-playbtn" type="button" aria-label="Play or pause">▶</button>
+          <button id="ym-next" class="mu-btn" type="button" aria-label="Next">⏭</button>
+        </div>
+        <h3 class="ym-upnext-title">Up next</h3>
+        <div id="ym-queue"></div>
       </div>
       <p id="ym-status" class="muted"></p>
+      <div id="ym-home"></div>
       <div id="ym-list"></div>
     </div>
 
@@ -212,6 +224,6 @@
   <p id="player-note" class="muted" hidden></p>
 </div>
 
-<script src="app.js?v=16"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>
