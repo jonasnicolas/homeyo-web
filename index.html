@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-title" content="Homeyo">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=23">
+<link rel="stylesheet" href="style.css?v=24">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
 </head>
@@ -263,6 +263,23 @@
       <button id="ym-mini-next" class="mu-btn" type="button" aria-label="Next">⏭</button>
     </div>
 
+    <div id="section-search" hidden>
+      <h1>Search</h1>
+      <form id="se-form">
+        <input id="se-q" type="search" placeholder="Search movies and shows across your addons">
+        <button class="btn btn-primary" type="submit">Search</button>
+      </form>
+      <p id="se-status" class="muted"></p>
+      <div id="se-results"></div>
+    </div>
+
+    <div id="section-library" hidden>
+      <h1>Library</h1>
+      <p class="muted">Your library syncs with the native app through your Homeyo account.</p>
+      <p id="lib-status" class="muted"></p>
+      <div id="lib-list"></div>
+    </div>
+
     <div id="section-other" hidden>
       <h1 id="other-title"></h1>
       <p id="other-text" class="muted"></p>
@@ -281,6 +298,6 @@
   <p id="player-note" class="muted" hidden></p>
 </div>
 
-<script src="app.js?v=23"></script>
+<script src="app.js?v=24"></script>
 </body>
 </html>
