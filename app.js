@@ -1199,63 +1199,136 @@ function initSports(){
 
 /* ---------------- Music (W5, YouTube music page) ----------------
    Jonas picked a YouTube music page over running a Navidrome server
-   (2026-12-20). It reuses the OneTube pipe: InnerTube search via the
-   proxy, embed playback. The Navidrome/Subsonic build from earlier the
-   same day was replaced before it was ever connected. */
-const YM_MOODS = [
-  { label: "Top hits", query: "top hits 2026 official music video" },
-  { label: "New releases", query: "new music releases this week official video" },
-  { label: "Hip-Hop", query: "hip hop music videos 2026" },
-  { label: "R&B", query: "r&b music videos" },
-  { label: "Pop", query: "pop music videos 2026" },
-  { label: "Rock", query: "rock music videos" },
-  { label: "Country", query: "country music videos 2026" },
-  { label: "Latin", query: "latin music videos 2026" },
-  { label: "Gospel", query: "gospel music videos" },
-  { label: "Throwbacks", query: "throwback hits official music video" }
+   (2026-12-20), then called the first cut weak next to the native
+   Nuvio One Music tab. This build mirrors that tab: home rails,
+   Jump back in + Because-you-listened rails from local play history,
+   a real Now Playing transport (YouTube IFrame API: play/pause, seek,
+   times, auto-advance on end) and an Up Next queue. Downloads, the
+   equalizer and USB output from the native settings cannot exist on
+   top of a YouTube embed and are not faked. */
+const YM_RAILS = [
+  { title: "Quick picks", query: "top songs 2026 official audio" },
+  { title: "Top hits", query: "top hits 2026 official music video" },
+  { title: "New releases", query: "new music releases this week official video" },
+  { title: "Music videos", query: "official music videos 2026", wide: true },
+  { title: "Hip-Hop", query: "hip hop official audio 2026" },
+  { title: "R&B", query: "r&b official audio" },
+  { title: "Latin", query: "latin music official video 2026" },
+  { title: "Throwbacks", query: "throwback hits official music video" }
 ];
+const YM_HIST_KEY = "homeyo_ym_history";
 let ymQueue = [];
 let ymIndex = -1;
 let ymStarted = false;
+let ymPlayer = null;
+let ymApiReady = false;
+let ymPendingId = null;
+let ymSeekTimer = null;
+let ymRailCache = {};
 
+function ymHistoryGet(){
+  try { return JSON.parse(localStorage.getItem(YM_HIST_KEY) || "[]"); } catch (e) { return []; }
+}
+function ymHistoryAdd(v){
+  let h = ymHistoryGet().filter(x => x.id !== v.id);
+  h.unshift({ id: v.id, title: v.title, channel: v.channel, thumb: v.thumb, duration: v.duration || "", live: !!v.live });
+  localStorage.setItem(YM_HIST_KEY, JSON.stringify(h.slice(0, 30)));
+}
+function ymFmt(sec){
+  if (!isFinite(sec) || sec == null) return "0:00";
+  sec = Math.max(0, Math.floor(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s).padStart(2, "0");
+}
 function initMusic(){
-  if (!ymStarted){
-    ymStarted = true;
-    const chips = $("ym-chips"); chips.innerHTML = "";
-    for (const m of YM_MOODS){
-      const b = document.createElement("button");
-      b.className = "sp-chip"; b.type = "button"; b.textContent = m.label;
-      b.addEventListener("click", () => {
-        document.querySelectorAll("#ym-chips .sp-chip").forEach(el => el.classList.toggle("selected", el === b));
-        ymLoad(m.query);
-      });
-      chips.appendChild(b);
+  if (ymStarted) return;
+  ymStarted = true;
+  $("ym-search-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const q = $("ym-search").value.trim();
+    if (q) ymSearch(q + " music");
+  });
+  $("ym-home-btn").addEventListener("click", () => {
+    $("ym-list").innerHTML = ""; $("ym-home-btn").hidden = true;
+    $("ym-home").hidden = false; $("ym-status").textContent = "";
+  });
+  $("ym-next").addEventListener("click", () => ymStep(1));
+  $("ym-prev").addEventListener("click", () => ymStep(-1));
+  $("ym-playbtn").addEventListener("click", () => {
+    if (!ymPlayer || !ymPlayer.getPlayerState) return;
+    const st = ymPlayer.getPlayerState();
+    if (st === 1) ymPlayer.pauseVideo(); else ymPlayer.playVideo();
+  });
+  $("ym-seek").addEventListener("input", () => {
+    if (!ymPlayer || !ymPlayer.getDuration) return;
+    const d = ymPlayer.getDuration();
+    if (d > 0) ymPlayer.seekTo(d * Number($("ym-seek").value) / 1000, true);
+  });
+  ymLoadHome();
+}
+async function ymLoadHome(){
+  const home = $("ym-home"), status = $("ym-status");
+  home.innerHTML = ""; status.textContent = "Loading…";
+  const hist = ymHistoryGet();
+  if (hist.length){
+    home.appendChild(ymRail("Jump back in", hist, false));
+    const seed = hist[0];
+    const seedWord = (seed.channel || seed.title || "").split(/[-|·]/)[0].trim();
+    if (seedWord){
+      try {
+        const more = await ymSearchCached("music like " + seedWord + " official");
+        const fresh = more.filter(v => !hist.some(h => h.id === v.id));
+        if (fresh.length >= 3) home.appendChild(ymRail("Because you listened to " + seedWord, fresh, false));
+      } catch (e) { /* rail is a bonus, skip on failure */ }
     }
-    chips.firstChild && chips.firstChild.classList.add("selected");
-    $("ym-search-form").addEventListener("submit", (e) => {
-      e.preventDefault();
-      const q = $("ym-search").value.trim();
-      if (q) ymLoad(q + " music");
-    });
-    $("ym-next").addEventListener("click", () => ymStep(1));
-    $("ym-prev").addEventListener("click", () => ymStep(-1));
-    ymLoad(YM_MOODS[0].query);
   }
+  let first = true;
+  for (const rail of YM_RAILS){
+    try {
+      const videos = await ymSearchCached(rail.query);
+      if (videos.length) home.appendChild(ymRail(rail.title, videos, rail.wide));
+    } catch (e) { /* skip failed rail */ }
+    if (first){ status.textContent = ""; first = false; }
+  }
+  if (!home.children.length) status.textContent = "Music failed to load. Check the connection and reopen Music.";
 }
-async function ymLoad(query){
+async function ymSearchCached(q){
+  if (ymRailCache[q]) return ymRailCache[q];
+  const v = await otSearchVideos(q);
+  ymRailCache[q] = v;
+  return v;
+}
+function ymRail(title, videos, wide){
+  const wrap = document.createElement("div"); wrap.className = "ym-rail";
+  const h = document.createElement("h3"); h.textContent = title; wrap.appendChild(h);
+  const row = document.createElement("div"); row.className = "ym-cards";
+  videos.slice(0, 20).forEach((v, i) => {
+    const card = document.createElement("button");
+    card.className = "ym-card" + (wide ? " wide" : ""); card.type = "button";
+    const img = document.createElement("img"); img.loading = "lazy"; img.src = v.thumb; img.alt = "";
+    const t = document.createElement("span"); t.className = "ct"; t.textContent = v.title;
+    const c = document.createElement("span"); c.className = "cc"; c.textContent = v.channel || "";
+    card.appendChild(img); card.appendChild(t); card.appendChild(c);
+    card.addEventListener("click", () => ymPlayQueue(videos, i));
+    row.appendChild(card);
+  });
+  wrap.appendChild(row);
+  return wrap;
+}
+async function ymSearch(q){
   const status = $("ym-status"), list = $("ym-list");
-  status.textContent = "Loading…"; list.innerHTML = "";
+  $("ym-home").hidden = true; $("ym-home-btn").hidden = false;
+  status.textContent = "Searching…"; list.innerHTML = "";
   try {
-    const videos = await otSearchVideos(query);
-    ymQueue = videos; ymIndex = -1;
-    status.textContent = videos.length + " tracks";
+    const videos = await otSearchVideos(q);
+    status.textContent = videos.length + " results";
     if (!videos.length){ list.innerHTML = '<p class="muted">Nothing came back for that.</p>'; return; }
-    videos.slice(0, 50).forEach((v, i) => list.appendChild(ymRow(v, i)));
+    videos.slice(0, 50).forEach((v, i) => list.appendChild(ymRow(v, i, videos)));
   } catch (e) {
-    status.textContent = "Music failed to load: " + (e.message || "failed");
+    status.textContent = "Search failed: " + (e.message || "failed");
   }
 }
-function ymRow(v, i){
+function ymRow(v, i, list){
   const row = document.createElement("div");
   row.className = "ym-row"; row.setAttribute("role", "button"); row.dataset.idx = String(i);
   const img = document.createElement("img"); img.loading = "lazy"; img.src = v.thumb; img.alt = "";
@@ -1265,23 +1338,76 @@ function ymRow(v, i){
   tt.appendChild(t); tt.appendChild(a);
   const dur = document.createElement("span"); dur.className = "dur"; dur.textContent = v.live ? "LIVE" : (v.duration || "");
   row.appendChild(img); row.appendChild(tt); row.appendChild(dur);
-  row.addEventListener("click", () => ymPlay(i));
+  row.addEventListener("click", () => ymPlayQueue(list, i));
   return row;
 }
-function ymPlay(i){
-  const v = ymQueue[i];
+function ymEnsureApi(){
+  if (window.YT && YT.Player){ ymApiReady = true; return; }
+  if (document.getElementById("yt-api")) return;
+  const tag = document.createElement("script");
+  tag.id = "yt-api"; tag.src = "https://www.youtube.com/iframe_api";
+  document.head.appendChild(tag);
+  window.onYouTubeIframeAPIReady = () => {
+    ymApiReady = true;
+    if (ymPendingId){ const id = ymPendingId; ymPendingId = null; ymCreatePlayer(id); }
+  };
+}
+function ymCreatePlayer(id){
+  ymPlayer = new YT.Player("ym-yt", {
+    host: "https://www.youtube-nocookie.com",
+    width: "100%", height: "100%",
+    videoId: id,
+    playerVars: { autoplay: 1, rel: 0, playsinline: 1 },
+    events: {
+      onStateChange: (e) => {
+        if (e.data === YT.PlayerState.ENDED){ ymStep(1); return; }
+        $("ym-playbtn").textContent = e.data === YT.PlayerState.PLAYING ? "⏸" : "▶";
+        ymSeekLoop(e.data === YT.PlayerState.PLAYING);
+      }
+    }
+  });
+}
+function ymSeekLoop(on){
+  if (ymSeekTimer){ clearInterval(ymSeekTimer); ymSeekTimer = null; }
+  if (!on) return;
+  ymSeekTimer = setInterval(() => {
+    if (!ymPlayer || !ymPlayer.getCurrentTime) return;
+    const cur = ymPlayer.getCurrentTime() || 0, dur = ymPlayer.getDuration() || 0;
+    $("ym-cur").textContent = ymFmt(cur);
+    $("ym-dur").textContent = ymFmt(dur);
+    if (dur > 0 && document.activeElement !== $("ym-seek")) $("ym-seek").value = String(Math.round(cur / dur * 1000));
+  }, 500);
+}
+function ymPlayQueue(list, i){
+  ymQueue = list; ymIndex = i;
+  const v = list[i];
   if (!v) return;
-  ymIndex = i;
+  ymHistoryAdd(v);
   $("ym-player-wrap").hidden = false;
-  $("ym-iframe").src = "https://www.youtube-nocookie.com/embed/" + v.id + "?autoplay=1&rel=0";
-  $("ym-now").textContent = v.title + (v.channel ? " · " + v.channel : "");
+  $("ym-now").textContent = v.title;
+  $("ym-now-sub").textContent = v.channel || "";
+  $("ym-cur").textContent = "0:00"; $("ym-seek").value = "0";
+  ymRenderQueue();
+  if (ymPlayer && ymPlayer.loadVideoById) ymPlayer.loadVideoById(v.id);
+  else if (ymApiReady) ymCreatePlayer(v.id);
+  else { ymPendingId = v.id; ymEnsureApi(); }
   document.querySelectorAll(".ym-row").forEach(el => el.classList.toggle("playing", Number(el.dataset.idx) === i));
   window.scrollTo(0, 0);
+}
+function ymRenderQueue(){
+  const q = $("ym-queue"); q.innerHTML = "";
+  ymQueue.forEach((v, i) => {
+    if (i === ymIndex) return;
+    const row = ymRow(v, i, ymQueue);
+    if (i < ymIndex) row.classList.add("played");
+    q.appendChild(row);
+  });
+  if (!q.children.length) q.innerHTML = '<p class="muted">Nothing else in this list.</p>';
 }
 function ymStep(dir){
   const next = ymIndex + dir;
   if (next < 0 || next >= ymQueue.length) return;
-  ymPlay(next);
+  ymPlayQueue(ymQueue, next);
 }
 
 /* ---------------- Auth ---------------- */
