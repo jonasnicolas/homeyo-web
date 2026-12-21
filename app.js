@@ -36,8 +36,8 @@ function icon(name){
 }
 const NAV = [
   { id: "home", label: "Home", icon: "home" },
-  { id: "search", label: "Search", icon: "search", phase: "Search arrives with the Discover phase, after Live TV." },
-  { id: "library", label: "Library", icon: "library", phase: "Library arrives in a later phase. Your library items already sync from the iOS app." },
+  { id: "search", label: "Search", icon: "search" },
+  { id: "library", label: "Library", icon: "library" },
   { id: "livetv", label: "Live TV", icon: "livetv" },
   { id: "sports", label: "Sports", icon: "sports" },
   { divider: true },
@@ -86,8 +86,12 @@ function showSection(id){
   if (id === "sports") initSports();
   $("section-music").hidden = id !== "music";
   if (id === "music") initMusic();
+  $("section-search").hidden = id !== "search";
+  if (id === "search") initSearch();
+  $("section-library").hidden = id !== "library";
+  if (id === "library") libLoad();
   const other = $("section-other");
-  if (id !== "home" && id !== "settings" && id !== "livetv" && id !== "onetube" && id !== "sports" && id !== "music"){
+  if (id !== "home" && id !== "settings" && id !== "livetv" && id !== "onetube" && id !== "sports" && id !== "music" && id !== "search" && id !== "library"){
     const item = NAV.find(n => n.id === id);
     other.hidden = false;
     $("other-title").textContent = item ? item.label : "";
@@ -315,6 +319,7 @@ function renderDetail(meta, type){
     const p = document.createElement("p"); p.textContent = meta.description; info.appendChild(p);
   }
   hero.appendChild(img); hero.appendChild(info); body.appendChild(hero);
+  libAttachButton(info, meta, type);
 
   if (type === "movie" || !Array.isArray(meta.videos) || !meta.videos.length){
     const btn = document.createElement("button");
@@ -1705,6 +1710,106 @@ function ymStep(dir){
   const next = ymIndex + dir;
   if (next < 0 || next >= ymQueue.length) return;
   ymPlayQueue(ymQueue, next, ymNpOpen);
+}
+
+/* ---------------- Search + Library (post-plan, the last two stubs) ----------------
+   Search queries every addon's catalogs with the Stremio search extra
+   (direct first, proxy fallback via fetchTextSmart) and groups results
+   by type. Library reads/writes the account's library_items table, the
+   same one the native app syncs, and the detail page gets an
+   Add/Remove Library toggle so web and native stay in step. */
+let seStarted = false;
+function initSearch(){
+  if (seStarted) return;
+  seStarted = true;
+  $("se-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const q = $("se-q").value.trim();
+    if (q) seSearch(q);
+  });
+}
+async function seSearch(q){
+  const status = $("se-status"), results = $("se-results");
+  results.innerHTML = ""; status.textContent = "Searching your addons…";
+  if (!addons.length) await loadAddons();
+  const jobs = [];
+  for (const a of addons){
+    if (!a.manifest || !Array.isArray(a.manifest.catalogs)) continue;
+    const cats = a.manifest.catalogs;
+    const marked = cats.filter(c => (c.extra || []).some(e => e.name === "search"));
+    for (const cat of (marked.length ? marked : cats)){
+      jobs.push((async () => {
+        try {
+          const text = await fetchTextSmart(endpoint(a, "catalog/" + cat.type + "/" + cat.id + "/search=" + encodeURIComponent(q) + ".json"));
+          const data = JSON.parse(text);
+          return (data && data.metas) || [];
+        } catch (e) { return []; }
+      })());
+    }
+  }
+  const all = (await Promise.all(jobs)).flat();
+  const seen = new Set(), byType = {};
+  for (const m of all){
+    if (!m || !m.id) continue;
+    const key = (m.type || "") + ":" + m.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    (byType[m.type || "other"] = byType[m.type || "other"] || []).push(m);
+  }
+  const total = Object.values(byType).reduce((n, arr) => n + arr.length, 0);
+  status.textContent = total ? total + " results for “" + q + "”" : "No results for “" + q + "” in your addons.";
+  for (const [type, items] of Object.entries(byType)){
+    const { section, rail } = railSection(type === "movie" ? "Movies" : type === "series" ? "Shows" : type);
+    for (const m of items.slice(0, 30)) rail.appendChild(posterCard(m));
+    results.appendChild(section);
+  }
+}
+async function libLoad(){
+  const status = $("lib-status"), list = $("lib-list");
+  const uid = await w6UserId();
+  if (!uid) return;
+  status.textContent = "Loading…"; list.innerHTML = "";
+  const { data, error } = await client.from("library_items").select("*").order("added_at", { ascending: false });
+  if (error){ status.textContent = "Library failed to load: " + error.message; return; }
+  const items = data || [];
+  status.textContent = items.length ? items.length + " saved" : "Nothing saved yet. Open any title and tap Add to Library; it syncs with the native app.";
+  const byType = {};
+  for (const it of items) (byType[it.content_type || "other"] = byType[it.content_type || "other"] || []).push(it);
+  for (const [type, arr] of Object.entries(byType)){
+    const { section, rail } = railSection(type === "movie" ? "Movies" : type === "series" ? "Shows" : type);
+    for (const it of arr){
+      rail.appendChild(posterCard({ id: it.content_id, type: it.content_type, name: it.name, poster: it.poster, releaseInfo: it.release_info }));
+    }
+    list.appendChild(section);
+  }
+}
+async function libAttachButton(info, meta, type){
+  const uid = await w6UserId();
+  if (!uid || !meta || !meta.id) return;
+  const btn = document.createElement("button");
+  btn.className = "btn btn-ghost"; btn.type = "button"; btn.textContent = "Checking library…";
+  info.appendChild(btn);
+  const check = await client.from("library_items").select("content_id").eq("content_id", meta.id).limit(1);
+  let inLib = !!(check.data && check.data.length);
+  const paint = () => { btn.textContent = inLib ? "✓ In Library · Remove" : "+ Add to Library"; };
+  paint();
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    if (inLib){
+      await client.from("library_items").delete().eq("user_id", uid).eq("content_id", meta.id);
+      inLib = false;
+    } else {
+      await client.from("library_items").insert({
+        user_id: uid, content_id: meta.id, content_type: type,
+        name: meta.name || "", poster: meta.poster || "", background: meta.background || "",
+        logo: meta.logo || "", description: meta.description || "",
+        release_info: meta.releaseInfo || meta.year || "", imdb_rating: meta.imdbRating ? String(meta.imdbRating) : null,
+        genres: meta.genres || []
+      });
+      inLib = true;
+    }
+    btn.disabled = false; paint();
+  });
 }
 
 /* ---------------- Plugins + TorBox (W6) ----------------
