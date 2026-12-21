@@ -649,10 +649,8 @@ async function initLiveTV(force){
     tvChannels = parsed.channels;
     if (p.kind !== "xtream" && parsed.epg) p.epg = parsed.epg;
     status.textContent = tvChannels.length + " channels" + (playlistEpgUrl(p) ? " · loading guide…" : "");
-    const groups = [...new Set(tvChannels.map(c => c.group))].sort();
-    const gsel = $("tv-group");
-    gsel.innerHTML = '<option value="">All groups</option>';
-    for (const g of groups){ const o = document.createElement("option"); o.value = g; o.textContent = g; gsel.appendChild(o); }
+    tvActivePlaylist = p;
+    renderTvGroups();
     renderTV();
     const epgUrl = playlistEpgUrl(p);
     if (epgUrl){
@@ -667,29 +665,79 @@ async function initLiveTV(force){
     status.textContent = "Playlist could not be loaded (" + (e.message || "blocked") + "), directly or through the proxy. Check the playlist details.";
   }
 }
+/* Category rail + favorites, mirroring the native Live TV anatomy:
+   Favorites and All channels first, then the playlist's own groups;
+   rows carry number, logo, current program with a progress bar, the
+   next program, and a favorite star. */
+let tvGroup = "";
+let tvActivePlaylist = null;
+const TV_FAV_KEY = "homeyo_tv_favs";
+let tvFavs = new Set();
+try { tvFavs = new Set(JSON.parse(localStorage.getItem(TV_FAV_KEY) || "[]")); } catch (e) { /* fresh */ }
+function tvFavKey(c){ return ((tvActivePlaylist && tvActivePlaylist.name) || "") + "|" + c.id; }
+function tvFavsSave(){ localStorage.setItem(TV_FAV_KEY, JSON.stringify([...tvFavs])); }
+function renderTvGroups(){
+  const wrap = $("tv-groups"); if (!wrap) return;
+  wrap.innerHTML = "";
+  const items = [{ v: "", label: "All channels" }, { v: "__fav", label: "★ Favorites" }];
+  for (const g of [...new Set(tvChannels.map(c => c.group))].sort()) items.push({ v: g, label: g });
+  for (const it of items){
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "tv-gitem" + (tvGroup === it.v ? " selected" : "");
+    b.textContent = it.label;
+    b.addEventListener("click", () => { tvGroup = it.v; renderTvGroups(); renderTV(); });
+    wrap.appendChild(b);
+  }
+}
 function tvFiltered(){
   const q = ($("tv-search").value || "").toLowerCase();
-  const g = $("tv-group").value || "";
-  return tvChannels.filter(c => (!g || c.group === g) && (!q || c.name.toLowerCase().includes(q)));
+  return tvChannels.filter(c => {
+    if (tvGroup === "__fav" && !tvFavs.has(tvFavKey(c))) return false;
+    if (tvGroup && tvGroup !== "__fav" && c.group !== tvGroup) return false;
+    return !q || c.name.toLowerCase().includes(q);
+  });
 }
-function channelRow(c){
-  const b = document.createElement("button");
-  b.className = "tv-channel"; b.type = "button";
-  if (c.logo){ const img = document.createElement("img"); img.loading = "lazy"; img.src = c.logo; img.alt = ""; b.appendChild(img); }
-  const wrap = document.createElement("div");
+function channelRow(c, num){
+  const row = document.createElement("div");
+  row.className = "tv-channel";
+  const numEl = document.createElement("div"); numEl.className = "tv-num"; numEl.textContent = num;
+  row.appendChild(numEl);
+  if (c.logo){ const img = document.createElement("img"); img.loading = "lazy"; img.src = c.logo; img.alt = ""; row.appendChild(img); }
+  const wrap = document.createElement("div"); wrap.className = "tv-meta";
   const nm = document.createElement("div"); nm.className = "nm"; nm.textContent = c.name;
+  const badge = (c.name.match(/\b(FHD|UHD|4K|HD|SD)\b/i) || [])[1];
+  if (badge){ const bd = document.createElement("span"); bd.className = "tv-badge"; bd.textContent = badge.toUpperCase(); nm.appendChild(bd); }
   wrap.appendChild(nm);
   const { cur, next } = nowNext(c.id);
   if (cur){
     const np = document.createElement("div"); np.className = "np";
     const bold = document.createElement("b"); bold.textContent = cur.title;
     np.appendChild(bold);
-    np.appendChild(document.createTextNode(" · until " + fmtClock(cur.stop) + (next ? " · next: " + next.title : "")));
+    np.appendChild(document.createTextNode(" · until " + fmtClock(cur.stop)));
     wrap.appendChild(np);
+    const prog = document.createElement("div"); prog.className = "tv-prog";
+    const fill = document.createElement("i");
+    const pct = Math.max(0, Math.min(100, (Date.now() - cur.start.getTime()) / (cur.stop.getTime() - cur.start.getTime()) * 100));
+    fill.style.width = pct + "%";
+    prog.appendChild(fill); wrap.appendChild(prog);
+    if (next){ const nx = document.createElement("div"); nx.className = "tv-next"; nx.textContent = "Next: " + next.title; wrap.appendChild(nx); }
   }
-  b.appendChild(wrap);
-  b.addEventListener("click", () => playLive(c));
-  return b;
+  row.appendChild(wrap);
+  const star = document.createElement("button");
+  star.type = "button"; star.className = "tv-fav" + (tvFavs.has(tvFavKey(c)) ? " on" : "");
+  star.textContent = tvFavs.has(tvFavKey(c)) ? "★" : "☆";
+  star.setAttribute("aria-label", "Favorite");
+  star.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const k = tvFavKey(c);
+    if (tvFavs.has(k)) tvFavs.delete(k); else tvFavs.add(k);
+    tvFavsSave();
+    if (tvGroup === "__fav") renderTV();
+    else { star.textContent = tvFavs.has(k) ? "★" : "☆"; star.classList.toggle("on", tvFavs.has(k)); }
+  });
+  row.appendChild(star);
+  row.addEventListener("click", () => playLive(c));
+  return row;
 }
 function renderTV(){
   if (tvView === "guide") renderGuide(); else renderList();
@@ -698,15 +746,7 @@ function renderList(){
   $("tv-guide").hidden = true; $("tv-list").hidden = false;
   const list = $("tv-list"); list.innerHTML = "";
   const chans = tvFiltered();
-  let lastGroup = null;
-  for (const c of chans.slice(0, 600)){
-    if (c.group !== lastGroup){
-      lastGroup = c.group;
-      const h = document.createElement("div"); h.className = "tv-group-title"; h.textContent = c.group;
-      list.appendChild(h);
-    }
-    list.appendChild(channelRow(c));
-  }
+  chans.slice(0, 600).forEach((c, i) => list.appendChild(channelRow(c, i + 1)));
   if (!chans.length){ list.innerHTML = '<p class="muted">No channels match.</p>'; }
 }
 function renderGuide(){
@@ -756,25 +796,60 @@ function renderGuide(){
   }
   wrap.appendChild(inner); guide.appendChild(wrap);
 }
+/* Stream URL candidates, tried in order. Xtream panels hand out .ts
+   URLs (rewritten to .m3u8, the same streams over HLS) and sometimes
+   extension-less URLs (same trick). An http-only panel is the hard
+   wall: the page is https, so the browser blocks insecure streams;
+   upgrading the URL to https works on panels that listen on both. */
+function liveCandidates(c){
+  const out = [];
+  const push = (u) => { if (u && !out.includes(u)) out.push(u); };
+  const url = c.url || "";
+  let m3 = url;
+  if (/\.ts(\?|$)/i.test(m3)) m3 = m3.replace(/\.ts(\?|$)/, ".m3u8$1");
+  else if (tvActivePlaylist && tvActivePlaylist.kind === "xtream" && !/\.[a-z0-9]{2,5}(\?|#|$)/i.test(m3)) m3 = m3 + ".m3u8";
+  push(m3);
+  if (m3.startsWith("http://")) push("https://" + m3.slice(7));
+  push(url);
+  if (url.startsWith("http://")) push("https://" + url.slice(7));
+  return out;
+}
+function liveFailMsg(url){
+  if (url.startsWith("http://")) return "This channel could not be played: its server is http-only, and browsers block insecure streams inside an https page. If your panel also answers on https, re-add the login with the https address; otherwise this one needs the native app.";
+  return "This channel's stream could not be played in the browser. The server may refuse browser playback or use a format the browser cannot decode; the native app is the fallback for this one.";
+}
 function playLive(c){
   const overlay = $("player-overlay"), video = $("player");
   if (hls){ hls.destroy(); hls = null; }
   currentPlay = null;
   video.removeAttribute("src"); video.load(); playerNote("");
-  let url = c.url;
-  if (/\.ts(\?|$)/i.test(url)) url = url.replace(/\.ts(\?|$)/, ".m3u8$1");
   overlay.hidden = false;
   $("player-title").textContent = c.name;
-  if (/\.m3u8(\?|#|$)/i.test(url) && window.Hls && Hls.isSupported()){
-    hls = new Hls(); hls.loadSource(url); hls.attachMedia(video);
-    hls.on(Hls.Events.ERROR, (_e, data) => {
-      if (data && data.fatal) playerNote("This channel's stream could not be played in the browser. Live streams are not routed through the proxy, so a server that blocks browsers cannot be worked around here.");
-    });
-  } else {
-    video.src = url;
-    video.onerror = () => playerNote("This channel's stream format cannot be played in the browser.");
-  }
-  video.play().catch(() => { /* user can press play */ });
+  const candidates = liveCandidates(c);
+  let idx = 0, settled = false;
+  const fail = () => {
+    if (settled) return;
+    idx++;
+    if (idx < candidates.length) attempt();
+    else { settled = true; playerNote(liveFailMsg(candidates[0])); }
+  };
+  const attempt = () => {
+    const url = candidates[idx];
+    if (hls){ hls.destroy(); hls = null; }
+    video.onerror = null; video.oncanplay = null;
+    video.removeAttribute("src"); video.load();
+    if (/\.m3u8(\?|#|$)/i.test(url) && window.Hls && Hls.isSupported()){
+      hls = new Hls(); hls.loadSource(url); hls.attachMedia(video);
+      hls.on(Hls.Events.ERROR, (_e, data) => { if (data && data.fatal) fail(); });
+      hls.on(Hls.Events.MANIFEST_PARSED, () => { settled = true; playerNote(""); });
+    } else {
+      video.src = url;
+      video.onerror = fail;
+      video.oncanplay = () => { settled = true; playerNote(""); };
+    }
+    video.play().catch(() => { /* user can press play */ });
+  };
+  attempt();
 }
 $("tv-kind").addEventListener("change", () => {
   const xt = $("tv-kind").value === "xtream";
@@ -818,7 +893,6 @@ $("tv-add-form").addEventListener("submit", async (e) => {
 });
 $("tv-active").addEventListener("change", () => { tvLoadedFor = ""; initLiveTV(true); });
 $("tv-search").addEventListener("input", renderTV);
-$("tv-group").addEventListener("change", renderTV);
 $("tv-view-list").addEventListener("click", () => { tvView = "list"; $("tv-view-list").classList.add("selected"); $("tv-view-guide").classList.remove("selected"); renderTV(); });
 $("tv-view-guide").addEventListener("click", () => { tvView = "guide"; $("tv-view-guide").classList.add("selected"); $("tv-view-list").classList.remove("selected"); renderTV(); });
 $("tv-manage").addEventListener("click", () => { $("tv-main").hidden = true; $("tv-setup").hidden = false; renderPlaylistManager(); });
