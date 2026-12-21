@@ -1198,42 +1198,76 @@ function initSports(){
 }
 
 /* ---------------- Music (W5, YouTube music page) ----------------
-   Jonas picked a YouTube music page over running a Navidrome server
-   (2026-12-20), then called the first cut weak next to the native
-   Nuvio One Music tab. This build mirrors that tab: home rails,
-   Jump back in + Because-you-listened rails from local play history,
-   a real Now Playing transport (YouTube IFrame API: play/pause, seek,
-   times, auto-advance on end) and an Up Next queue. Downloads, the
-   equalizer and USB output from the native settings cannot exist on
-   top of a YouTube embed and are not faked. */
-const YM_RAILS = [
-  { title: "Quick picks", query: "top songs 2026 official audio" },
-  { title: "Top hits", query: "top hits 2026 official music video" },
-  { title: "New releases", query: "new music releases this week official video" },
-  { title: "Music videos", query: "official music videos 2026", wide: true },
-  { title: "Hip-Hop", query: "hip hop official audio 2026" },
-  { title: "R&B", query: "r&b official audio" },
-  { title: "Latin", query: "latin music official video 2026" },
-  { title: "Throwbacks", query: "throwback hits official music video" }
+   Jonas picked a YouTube music page over a Navidrome server
+   (2026-12-20), then sent the native Nuvio One Music screenshots and
+   said "Copy it." This module copies that interface: top tabs (Home,
+   Explore, Library, Local, Search, Party, Integrations), square-card
+   rail grids, Jump back in / Because-you-listened rails from local
+   history, a persistent mini player, a full Now Playing screen
+   (artwork mode with a Watch video toggle, seek, shuffle, repeat,
+   favorite, radio, queue), and a Music settings screen whose Home
+   rows manager hides/reorders rails, plus sleep timer and autoplay.
+   Playback is the YouTube IFrame API with a plain-embed fallback for
+   browsers that refuse autoplay. Ads ride along with the embed; the
+   native app avoids them because it never uses the embed. */
+const YM_RAIL_DEFS = [
+  { id: "jump", title: "Jump back in" },
+  { id: "quick", title: "Quick picks", query: "top songs 2026 official audio" },
+  { id: "tophits", title: "Top hits", query: "top hits 2026 official music video" },
+  { id: "new", title: "New releases", query: "new music releases this week official video" },
+  { id: "videos", title: "Music videos", query: "official music videos 2026", wide: true },
+  { id: "onrepeat", title: "On repeat" },
+  { id: "recent", title: "Recently played" },
+  { id: "hiphop", title: "Hip-Hop", query: "hip hop official audio 2026" },
+  { id: "rnb", title: "R&B", query: "r&b official audio" },
+  { id: "latin", title: "Latin", query: "latin music official video 2026" },
+  { id: "throwbacks", title: "Throwbacks", query: "throwback hits official music video" }
 ];
+const YM_TABS = ["Home", "Explore", "Library", "Local", "Search", "Party", "Integrations"];
+const YM_GENRES = ["Hip-Hop", "R&B", "Pop", "Rock", "Country", "Latin", "Gospel", "Kompa", "Afrobeats", "Dance", "Jazz", "Throwbacks"];
 const YM_HIST_KEY = "homeyo_ym_history";
+const YM_FAV_KEY = "homeyo_ym_favs";
+const YM_ROWS_KEY = "homeyo_ym_rows";
+const YM_PREFS_KEY = "homeyo_ym_prefs";
 let ymQueue = [];
 let ymIndex = -1;
-let ymArtMode = true;
 let ymStarted = false;
 let ymPlayer = null;
 let ymApiReady = false;
 let ymPendingId = null;
 let ymSeekTimer = null;
 let ymRailCache = {};
+let ymArtMode = true;
+let ymPlayingSeen = false;
+let ymFallback = false;
+let ymShuffle = false;
+let ymRepeat = false;
+let ymSleepTimer = null;
+let ymTab = "Home";
+let ymNpOpen = false;
 
-function ymHistoryGet(){
-  try { return JSON.parse(localStorage.getItem(YM_HIST_KEY) || "[]"); } catch (e) { return []; }
-}
+function ymStore(key, val){ localStorage.setItem(key, JSON.stringify(val)); }
+function ymRead(key, dflt){ try { return JSON.parse(localStorage.getItem(key) || "null") ?? dflt; } catch (e) { return dflt; } }
+function ymHistoryGet(){ return ymRead(YM_HIST_KEY, []); }
 function ymHistoryAdd(v){
   let h = ymHistoryGet().filter(x => x.id !== v.id);
   h.unshift({ id: v.id, title: v.title, channel: v.channel, thumb: v.thumb, duration: v.duration || "", live: !!v.live });
-  localStorage.setItem(YM_HIST_KEY, JSON.stringify(h.slice(0, 30)));
+  ymStore(YM_HIST_KEY, h.slice(0, 30));
+}
+function ymFavsGet(){ return ymRead(YM_FAV_KEY, []); }
+function ymIsFav(id){ return ymFavsGet().some(f => f.id === id); }
+function ymToggleFav(v){
+  let f = ymFavsGet();
+  if (f.some(x => x.id === v.id)) f = f.filter(x => x.id !== v.id);
+  else f.unshift({ id: v.id, title: v.title, channel: v.channel, thumb: v.thumb, duration: v.duration || "", live: !!v.live });
+  ymStore(YM_FAV_KEY, f.slice(0, 100));
+  ymSyncFavBtn();
+}
+function ymPrefs(){ return Object.assign({ autoplay: true, sleep: 0 }, ymRead(YM_PREFS_KEY, {})); }
+function ymRowPrefs(){
+  const saved = ymRead(YM_ROWS_KEY, null);
+  if (saved && Array.isArray(saved) && saved.length) return saved;
+  return YM_RAIL_DEFS.map(d => ({ id: d.id, hidden: false }));
 }
 function ymFmt(sec){
   if (!isFinite(sec) || sec == null) return "0:00";
@@ -1242,66 +1276,57 @@ function ymFmt(sec){
   return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s).padStart(2, "0");
 }
 function initMusic(){
-  if (ymStarted) return;
+  if (ymStarted){ return; }
   ymStarted = true;
-  $("ym-search-form").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const q = $("ym-search").value.trim();
-    if (q) ymSearch(q + " music");
-  });
-  $("ym-home-btn").addEventListener("click", () => {
-    $("ym-list").innerHTML = ""; $("ym-home-btn").hidden = true;
-    $("ym-home").hidden = false; $("ym-status").textContent = "";
-  });
+  const tabs = $("ym-tabs"); tabs.innerHTML = "";
+  for (const name of YM_TABS){
+    const b = document.createElement("button");
+    b.className = "ym-tab" + (name === ymTab ? " selected" : ""); b.type = "button"; b.textContent = name;
+    b.addEventListener("click", () => ymShowTab(name));
+    tabs.appendChild(b);
+  }
+  $("ym-settings-btn").addEventListener("click", () => ymShowTab("Settings"));
+  $("ym-np-back").addEventListener("click", ymCloseNp);
   $("ym-next").addEventListener("click", () => ymStep(1));
   $("ym-prev").addEventListener("click", () => ymStep(-1));
-  $("ym-vmode").addEventListener("click", () => {
-    ymArtMode = !ymArtMode;
-    ymApplyArtMode();
+  $("ym-mini-next").addEventListener("click", () => ymStep(1));
+  $("ym-mini-prev").addEventListener("click", () => ymStep(-1));
+  $("ym-mini-meta").addEventListener("click", ymOpenNp);
+  $("ym-playbtn").addEventListener("click", ymTogglePlay);
+  $("ym-mini-play").addEventListener("click", ymTogglePlay);
+  $("ym-shuffle").addEventListener("click", () => { ymShuffle = !ymShuffle; $("ym-shuffle").classList.toggle("on", ymShuffle); });
+  $("ym-repeat").addEventListener("click", () => { ymRepeat = !ymRepeat; $("ym-repeat").classList.toggle("on", ymRepeat); });
+  $("ym-fav").addEventListener("click", () => { const v = ymQueue[ymIndex]; if (v) ymToggleFav(v); });
+  $("ym-queue-btn").addEventListener("click", () => { $("ym-queue-wrap").hidden = !$("ym-queue-wrap").hidden; });
+  $("ym-radio").addEventListener("click", async () => {
+    const v = ymQueue[ymIndex];
+    if (!v) return;
+    const seed = (v.channel || v.title || "").split(/[-|·]/)[0].trim();
+    try {
+      const mix = await ymSearchCached(seed + " radio mix music");
+      if (mix.length){ ymPlayQueue(mix, 0); }
+    } catch (e) { /* radio is best-effort */ }
   });
-  $("ym-playbtn").addEventListener("click", () => {
-    if (ymFallback){
-      const playing = $("ym-playbtn").textContent === "⏸";
-      ymFallbackCommand(playing ? "pauseVideo" : "playVideo");
-      $("ym-playbtn").textContent = playing ? "▶" : "⏸";
-      return;
-    }
-    if (!ymPlayer || !ymPlayer.getPlayerState) return;
-    const st = ymPlayer.getPlayerState();
-    if (st === 1) ymPlayer.pauseVideo(); else ymPlayer.playVideo();
-  });
+  $("ym-vmode").addEventListener("click", () => { ymArtMode = !ymArtMode; ymApplyArtMode(); });
   $("ym-seek").addEventListener("input", () => {
     if (!ymPlayer || !ymPlayer.getDuration) return;
     const d = ymPlayer.getDuration();
     if (d > 0) ymPlayer.seekTo(d * Number($("ym-seek").value) / 1000, true);
   });
-  ymLoadHome();
+  ymShowTab("Home");
 }
-async function ymLoadHome(){
-  const home = $("ym-home"), status = $("ym-status");
-  home.innerHTML = ""; status.textContent = "Loading…";
-  const hist = ymHistoryGet();
-  if (hist.length){
-    home.appendChild(ymRail("Jump back in", hist, false));
-    const seed = hist[0];
-    const seedWord = (seed.channel || seed.title || "").split(/[-|·]/)[0].trim();
-    if (seedWord){
-      try {
-        const more = await ymSearchCached("music like " + seedWord + " official");
-        const fresh = more.filter(v => !hist.some(h => h.id === v.id));
-        if (fresh.length >= 3) home.appendChild(ymRail("Because you listened to " + seedWord, fresh, false));
-      } catch (e) { /* rail is a bonus, skip on failure */ }
-    }
-  }
-  let first = true;
-  for (const rail of YM_RAILS){
-    try {
-      const videos = await ymSearchCached(rail.query);
-      if (videos.length) home.appendChild(ymRail(rail.title, videos, rail.wide));
-    } catch (e) { /* skip failed rail */ }
-    if (first){ status.textContent = ""; first = false; }
-  }
-  if (!home.children.length) status.textContent = "Music failed to load. Check the connection and reopen Music.";
+function ymShowTab(name){
+  ymTab = name;
+  document.querySelectorAll(".ym-tab").forEach(el => el.classList.toggle("selected", el.textContent === name));
+  $("ym-home").innerHTML = ""; $("ym-list").innerHTML = ""; $("ym-status").textContent = "";
+  if (name === "Home") ymRenderHome();
+  else if (name === "Explore") ymRenderExplore();
+  else if (name === "Library") ymRenderLibrary();
+  else if (name === "Local") ymRenderLocal();
+  else if (name === "Search") ymRenderSearch();
+  else if (name === "Party") ymRenderParty();
+  else if (name === "Integrations") ymRenderIntegrations();
+  else if (name === "Settings") ymRenderSettings();
 }
 async function ymSearchCached(q){
   if (ymRailCache[q]) return ymRailCache[q];
@@ -1309,34 +1334,189 @@ async function ymSearchCached(q){
   ymRailCache[q] = v;
   return v;
 }
-function ymRail(title, videos, wide){
+function ymRailEl(title, videos, wide){
   const wrap = document.createElement("div"); wrap.className = "ym-rail";
   const h = document.createElement("h3"); h.textContent = title; wrap.appendChild(h);
-  const row = document.createElement("div"); row.className = "ym-cards";
-  videos.slice(0, 20).forEach((v, i) => {
+  const grid = document.createElement("div"); grid.className = "ym-grid";
+  videos.slice(0, 6).forEach((v) => {
     const card = document.createElement("button");
-    card.className = "ym-card" + (wide ? " wide" : ""); card.type = "button";
+    card.className = "ym-gcard" + (wide ? " wide" : ""); card.type = "button";
     const img = document.createElement("img"); img.loading = "lazy"; img.src = v.thumb; img.alt = "";
     const t = document.createElement("span"); t.className = "ct"; t.textContent = v.title;
     const c = document.createElement("span"); c.className = "cc"; c.textContent = v.channel || "";
     card.appendChild(img); card.appendChild(t); card.appendChild(c);
-    card.addEventListener("click", () => ymPlayQueue(videos, i));
-    row.appendChild(card);
+    card.addEventListener("click", () => ymPlayQueue(videos, videos.indexOf(v)));
+    grid.appendChild(card);
   });
-  wrap.appendChild(row);
+  wrap.appendChild(grid);
   return wrap;
 }
-async function ymSearch(q){
+async function ymRenderHome(){
+  const home = $("ym-home"), status = $("ym-status");
+  status.textContent = "Loading…";
+  const hist = ymHistoryGet();
+  const prefs = ymRowPrefs();
+  let first = true;
+  for (const row of prefs){
+    if (row.hidden) continue;
+    const def = YM_RAIL_DEFS.find(d => d.id === row.id);
+    if (!def) continue;
+    try {
+      if (def.id === "jump"){ if (hist.length) home.appendChild(ymRailEl(def.title, hist, false)); }
+      else if (def.id === "recent"){ if (hist.length) home.appendChild(ymRailEl(def.title, hist, false)); }
+      else if (def.id === "onrepeat"){
+        const counts = {};
+        hist.forEach(h => { counts[h.channel || h.title] = (counts[h.channel || h.title] || 0) + 1; });
+        if (hist.length >= 3) home.appendChild(ymRailEl(def.title, hist.slice(0, 6), false));
+      }
+      else {
+        const videos = await ymSearchCached(def.query);
+        if (videos.length) home.appendChild(ymRailEl(def.title, videos, def.wide));
+      }
+    } catch (e) { /* skip failed rail */ }
+    if (first){ status.textContent = ""; first = false; }
+    if (def.id === "quick" && hist.length){
+      const seed = (hist[0].channel || hist[0].title || "").split(/[-|·]/)[0].trim();
+      if (seed){
+        try {
+          const more = (await ymSearchCached("music like " + seed + " official")).filter(v => !hist.some(h => h.id === v.id));
+          if (more.length >= 3) home.appendChild(ymRailEl("Because you listened to " + seed, more, false));
+        } catch (e) { /* bonus rail */ }
+      }
+    }
+  }
+  if (!home.children.length && !hist.length) status.textContent = "Nothing loaded. Check the connection and reopen Music.";
+  else status.textContent = "";
+}
+function ymRenderExplore(){
+  const home = $("ym-home");
+  const h = document.createElement("h3"); h.className = "ym-sect"; h.textContent = "Genres and moods";
+  home.appendChild(h);
+  const grid = document.createElement("div"); grid.className = "ym-genres";
+  for (const g of YM_GENRES){
+    const b = document.createElement("button");
+    b.className = "ym-genre"; b.type = "button"; b.textContent = g;
+    b.addEventListener("click", () => ymDoSearch(g + " music"));
+    grid.appendChild(b);
+  }
+  home.appendChild(grid);
+}
+function ymRenderLibrary(){
+  const home = $("ym-home");
+  const favs = ymFavsGet(), hist = ymHistoryGet();
+  const h1 = document.createElement("h3"); h1.className = "ym-sect"; h1.textContent = "Favorites"; home.appendChild(h1);
+  if (favs.length) favs.forEach((v, i) => home.appendChild(ymRow(v, i, favs)));
+  else home.appendChild(ymNote("Nothing hearted yet. Tap the heart on Now Playing."));
+  const h2 = document.createElement("h3"); h2.className = "ym-sect"; h2.textContent = "Recently played"; home.appendChild(h2);
+  if (hist.length) hist.forEach((v, i) => home.appendChild(ymRow(v, i, hist)));
+  else home.appendChild(ymNote("Play something and it will show up here."));
+}
+function ymRenderLocal(){
+  $("ym-home").appendChild(ymNote("Local files live in the native app on this phone. The web app streams, it does not store music files."));
+}
+function ymRenderSearch(){
+  const home = $("ym-home");
+  const form = document.createElement("form");
+  form.id = "ym-search-form";
+  const input = document.createElement("input");
+  input.id = "ym-search"; input.type = "search"; input.placeholder = "Search songs, artists";
+  const btn = document.createElement("button");
+  btn.className = "btn btn-primary"; btn.type = "submit"; btn.textContent = "Search";
+  form.appendChild(input); form.appendChild(btn);
+  form.addEventListener("submit", (e) => { e.preventDefault(); const q = input.value.trim(); if (q) ymDoSearch(q + " music"); });
+  home.appendChild(form);
+}
+async function ymDoSearch(q){
   const status = $("ym-status"), list = $("ym-list");
-  $("ym-home").hidden = true; $("ym-home-btn").hidden = false;
+  $("ym-home").innerHTML = "";
   status.textContent = "Searching…"; list.innerHTML = "";
   try {
     const videos = await otSearchVideos(q);
     status.textContent = videos.length + " results";
     if (!videos.length){ list.innerHTML = '<p class="muted">Nothing came back for that.</p>'; return; }
     videos.slice(0, 50).forEach((v, i) => list.appendChild(ymRow(v, i, videos)));
-  } catch (e) {
-    status.textContent = "Search failed: " + (e.message || "failed");
+  } catch (e) { status.textContent = "Search failed: " + (e.message || "failed"); }
+}
+async function ymRenderParty(){
+  const home = $("ym-home"), status = $("ym-status");
+  status.textContent = "Loading…";
+  const rails = [
+    { title: "Party starters", query: "party hits official music video" },
+    { title: "Dance floor", query: "dance hits 2026 official video" },
+    { title: "Kompa and Afro", query: "kompa afro party mix music" }
+  ];
+  let first = true;
+  for (const r of rails){
+    try { const v = await ymSearchCached(r.query); if (v.length) home.appendChild(ymRailEl(r.title, v, false)); } catch (e) {}
+    if (first){ status.textContent = ""; first = false; }
+  }
+}
+function ymRenderIntegrations(){
+  const home = $("ym-home");
+  const email = ($("settings-email") && $("settings-email").textContent) || "";
+  const items = [
+    ["YouTube (OneTube pipe)", "Connected. Music search and playback run through the same proxy as OneTube."],
+    ["Homeyo account", email ? "Signed in as " + email + ". Favorites and history are stored in this browser." : "Signed in. Favorites and history are stored in this browser."],
+    ["Navidrome", "Not connected. You chose YouTube music over running a server (2026-12-20)."]
+  ];
+  for (const [name, desc] of items){
+    const row = document.createElement("div"); row.className = "ym-integ";
+    const t = document.createElement("div"); t.className = "t"; t.textContent = name;
+    const d = document.createElement("div"); d.className = "d"; d.textContent = desc;
+    row.appendChild(t); row.appendChild(d); home.appendChild(row);
+  }
+}
+function ymRenderSettings(){
+  const home = $("ym-home");
+  const prefs = ymPrefs();
+  const h = document.createElement("h3"); h.className = "ym-sect"; h.textContent = "Playback"; home.appendChild(h);
+  const auto = document.createElement("label"); auto.className = "ym-setrow";
+  auto.innerHTML = "<span>Autoplay next track</span>";
+  const autoCb = document.createElement("input"); autoCb.type = "checkbox"; autoCb.checked = !!prefs.autoplay;
+  autoCb.addEventListener("change", () => { const p = ymPrefs(); p.autoplay = autoCb.checked; ymStore(YM_PREFS_KEY, p); });
+  auto.appendChild(autoCb); home.appendChild(auto);
+  const sleepRow = document.createElement("label"); sleepRow.className = "ym-setrow";
+  sleepRow.innerHTML = "<span>Sleep timer</span>";
+  const sel = document.createElement("select");
+  for (const [val, label] of [[0, "Off"], [15, "15 min"], [30, "30 min"], [60, "60 min"]]){
+    const o = document.createElement("option"); o.value = String(val); o.textContent = label;
+    if (Number(prefs.sleep) === val) o.selected = true;
+    sel.appendChild(o);
+  }
+  sel.addEventListener("change", () => {
+    const p = ymPrefs(); p.sleep = Number(sel.value); ymStore(YM_PREFS_KEY, p); ymArmSleep();
+  });
+  sleepRow.appendChild(sel); home.appendChild(sleepRow);
+  const h2 = document.createElement("h3"); h2.className = "ym-sect"; h2.textContent = "Home rows"; home.appendChild(h2);
+  const rows = ymRowPrefs();
+  rows.forEach((row, idx) => {
+    const def = YM_RAIL_DEFS.find(d => d.id === row.id);
+    if (!def) return;
+    const el = document.createElement("div"); el.className = "ym-rowpref";
+    const name = document.createElement("span"); name.className = "n"; name.textContent = def.title;
+    const up = document.createElement("button"); up.className = "mu-btn sm"; up.type = "button"; up.textContent = "↑";
+    up.addEventListener("click", () => { if (idx > 0){ [rows[idx - 1], rows[idx]] = [rows[idx], rows[idx - 1]]; ymStore(YM_ROWS_KEY, rows); ymRenderSettings(); } });
+    const down = document.createElement("button"); down.className = "mu-btn sm"; down.type = "button"; down.textContent = "↓";
+    down.addEventListener("click", () => { if (idx < rows.length - 1){ [rows[idx + 1], rows[idx]] = [rows[idx], rows[idx + 1]]; ymStore(YM_ROWS_KEY, rows); ymRenderSettings(); } });
+    const hide = document.createElement("button"); hide.className = "btn btn-ghost sm"; hide.type = "button"; hide.textContent = row.hidden ? "Show" : "Hide";
+    hide.addEventListener("click", () => { row.hidden = !row.hidden; ymStore(YM_ROWS_KEY, rows); ymRenderSettings(); });
+    el.appendChild(name); el.appendChild(up); el.appendChild(down); el.appendChild(hide);
+    home.appendChild(el);
+  });
+  const note = ymNote("Downloads, equalizer and audio quality from the native settings cannot exist on top of a YouTube embed in a browser, so they are not listed here.");
+  home.appendChild(note);
+}
+function ymNote(text){
+  const p = document.createElement("p"); p.className = "muted"; p.textContent = text; return p;
+}
+function ymArmSleep(){
+  if (ymSleepTimer){ clearTimeout(ymSleepTimer); ymSleepTimer = null; }
+  const mins = Number(ymPrefs().sleep || 0);
+  if (mins > 0){
+    ymSleepTimer = setTimeout(() => {
+      if (ymPlayer && ymPlayer.pauseVideo) ymPlayer.pauseVideo();
+      else ymFallbackCommand("pauseVideo");
+    }, mins * 60 * 1000);
   }
 }
 function ymRow(v, i, list){
@@ -1363,8 +1543,6 @@ function ymEnsureApi(){
     if (ymPendingId){ const id = ymPendingId; ymPendingId = null; ymCreatePlayer(id); }
   };
 }
-let ymPlayingSeen = false;
-let ymFallback = false;
 function ymCreatePlayer(id){
   ymPlayingSeen = false;
   ymPlayer = new YT.Player("ym-yt", {
@@ -1375,18 +1553,44 @@ function ymCreatePlayer(id){
     events: {
       onReady: (e) => { try { e.target.playVideo(); } catch (err) {} ymArmWatchdog(); },
       onStateChange: (e) => {
-        if (e.data === YT.PlayerState.ENDED){ ymStep(1); return; }
+        if (e.data === YT.PlayerState.ENDED){ ymOnEnded(); return; }
         if (e.data === YT.PlayerState.PLAYING){ ymPlayingSeen = true; $("ym-note").hidden = true; }
-        $("ym-playbtn").textContent = e.data === YT.PlayerState.PLAYING ? "⏸" : "▶";
+        ymSetPlayIcons(e.data === YT.PlayerState.PLAYING);
         ymSeekLoop(e.data === YT.PlayerState.PLAYING);
       }
     }
   });
 }
+function ymOnEnded(){
+  if (ymRepeat){
+    if (ymPlayer && ymPlayer.seekTo){ ymPlayer.seekTo(0, true); ymPlayer.playVideo(); }
+    return;
+  }
+  if (!ymPrefs().autoplay) return;
+  if (ymShuffle && ymQueue.length > 1){
+    let n = ymIndex;
+    while (n === ymIndex) n = Math.floor(Math.random() * ymQueue.length);
+    ymPlayQueue(ymQueue, n, ymNpOpen);
+    return;
+  }
+  ymStep(1);
+}
+function ymSetPlayIcons(playing){
+  $("ym-playbtn").textContent = playing ? "⏸" : "▶";
+  $("ym-mini-play").textContent = playing ? "⏸" : "▶";
+}
+function ymTogglePlay(){
+  if (ymFallback){
+    const playing = $("ym-playbtn").textContent === "⏸";
+    ymFallbackCommand(playing ? "pauseVideo" : "playVideo");
+    ymSetPlayIcons(!playing);
+    return;
+  }
+  if (!ymPlayer || !ymPlayer.getPlayerState) return;
+  const st = ymPlayer.getPlayerState();
+  if (st === 1) ymPlayer.pauseVideo(); else ymPlayer.playVideo();
+}
 function ymArmWatchdog(){
-  // First-play autoplay can stall because the API loads after the tap.
-  // If nothing is playing 3s after a play attempt, swap in a plain
-  // autoplay embed for this video so the tap always ends in music.
   const v = ymQueue[ymIndex];
   if (!v) return;
   setTimeout(() => {
@@ -1405,7 +1609,7 @@ function ymArmWatchdog(){
       ifr.allow = "autoplay; encrypted-media; picture-in-picture";
       ifr.allowFullscreen = true;
       wrap.appendChild(ifr);
-      $("ym-playbtn").textContent = "▶";
+      ymSetPlayIcons(false);
       ymApplyArtMode();
       const note = $("ym-note");
       note.textContent = "This browser will not autoplay: tap the play button in the video once to start the music.";
@@ -1433,22 +1637,46 @@ function ymSeekLoop(on){
     if (dur > 0 && document.activeElement !== $("ym-seek")) $("ym-seek").value = String(Math.round(cur / dur * 1000));
   }, 500);
 }
-function ymPlayQueue(list, i){
+function ymSyncFavBtn(){
+  const v = ymQueue[ymIndex];
+  $("ym-fav").textContent = v && ymIsFav(v.id) ? "♥" : "♡";
+  $("ym-fav").classList.toggle("on", !!(v && ymIsFav(v.id)));
+}
+function ymOpenNp(){
+  ymNpOpen = true;
+  $("ym-player-wrap").hidden = false;
+  $("ym-view").hidden = true;
+  $("ym-tabs").hidden = true;
+  $("ym-mini").hidden = true;
+  window.scrollTo(0, 0);
+}
+function ymCloseNp(){
+  ymNpOpen = false;
+  $("ym-player-wrap").hidden = true;
+  $("ym-view").hidden = false;
+  $("ym-tabs").hidden = false;
+  if (ymQueue.length) $("ym-mini").hidden = false;
+}
+function ymPlayQueue(list, i, openNp = true){
   ymQueue = list; ymIndex = i;
   const v = list[i];
   if (!v) return;
   ymHistoryAdd(v);
-  $("ym-player-wrap").hidden = false;
   $("ym-art").src = v.thumb || "";
   ymApplyArtMode();
   $("ym-now").textContent = v.title;
   $("ym-now-sub").textContent = v.channel || "";
+  $("ym-mini-title").textContent = v.title;
+  $("ym-mini-artist").textContent = v.channel || "";
+  $("ym-mini-art").src = v.thumb || "";
   $("ym-cur").textContent = "0:00"; $("ym-seek").value = "0";
+  ymSyncFavBtn();
   ymRenderQueue();
+  ymArmSleep();
   if (ymFallback){
     const ifr = document.getElementById("ym-fallback-frame");
     if (ifr) ifr.src = "https://www.youtube-nocookie.com/embed/" + v.id + "?autoplay=1&rel=0&enablejsapi=1&playsinline=1";
-    $("ym-playbtn").textContent = "▶";
+    ymSetPlayIcons(false);
     $("ym-note").hidden = false;
   }
   else if (ymPlayer && ymPlayer.loadVideoById){
@@ -1459,8 +1687,8 @@ function ymPlayQueue(list, i){
   }
   else if (ymApiReady) ymCreatePlayer(v.id);
   else { ymPendingId = v.id; ymEnsureApi(); }
-  document.querySelectorAll(".ym-row").forEach(el => el.classList.toggle("playing", Number(el.dataset.idx) === i));
-  window.scrollTo(0, 0);
+  if (openNp) ymOpenNp();
+  else if (!ymNpOpen && ymQueue.length) $("ym-mini").hidden = false;
 }
 function ymRenderQueue(){
   const q = $("ym-queue"); q.innerHTML = "";
@@ -1475,7 +1703,7 @@ function ymRenderQueue(){
 function ymStep(dir){
   const next = ymIndex + dir;
   if (next < 0 || next >= ymQueue.length) return;
-  ymPlayQueue(ymQueue, next);
+  ymPlayQueue(ymQueue, next, ymNpOpen);
 }
 
 /* ---------------- Auth ---------------- */
