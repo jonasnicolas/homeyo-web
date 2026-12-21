@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#0D0D0D">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20">
+<link rel="stylesheet" href="style.css?v=21">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
 </head>
@@ -173,38 +173,58 @@
     </div>
 
     <div id="section-music" hidden>
-      <h1>Music</h1>
-      <p class="muted">Music from YouTube, through the same pipe as OneTube.</p>
-      <form id="ym-search-form">
-        <input id="ym-search" type="search" placeholder="Search songs, artists">
-        <button class="btn btn-primary" type="submit">Search</button>
-      </form>
-      <button id="ym-home-btn" class="btn btn-ghost" type="button" hidden>‹ Music home</button>
+      <div class="ym-head">
+        <h1>Music</h1>
+        <button id="ym-settings-btn" class="mu-btn" type="button" aria-label="Music settings">⚙</button>
+      </div>
+      <div id="ym-tabs" class="ym-tabs"></div>
+
       <div id="ym-player-wrap" hidden>
+        <button id="ym-np-back" class="btn btn-ghost" type="button">‹ Back</button>
+        <p class="ym-eyebrow">NOW PLAYING · HOMEYO MUSIC</p>
         <div class="ot-player"><div id="ym-yt"></div><img id="ym-art" alt=""><button id="ym-vmode" class="btn btn-ghost" type="button">Watch video</button></div>
-        <div class="ym-nowrow">
-          <div class="ym-nowmeta">
-            <div id="ym-now"> </div>
-            <div id="ym-now-sub"> </div>
-          </div>
-        </div>
         <p id="ym-note" class="muted" hidden></p>
+        <div id="ym-now"> </div>
+        <div id="ym-now-sub"> </div>
+        <div class="ym-np-actions">
+          <button id="ym-fav" class="mu-btn" type="button" aria-label="Favorite">♡</button>
+          <button id="ym-queue-btn" class="mu-btn" type="button" aria-label="Queue">☰</button>
+          <button id="ym-radio" class="mu-btn" type="button" aria-label="Radio">📻</button>
+        </div>
         <div class="ym-seekrow">
           <span id="ym-cur">0:00</span>
           <input id="ym-seek" type="range" min="0" max="1000" value="0">
           <span id="ym-dur">0:00</span>
         </div>
         <div class="ym-transport">
+          <button id="ym-shuffle" class="mu-btn" type="button" aria-label="Shuffle">🔀</button>
           <button id="ym-prev" class="mu-btn" type="button" aria-label="Previous">⏮</button>
           <button id="ym-playbtn" class="mu-btn ym-playbtn" type="button" aria-label="Play or pause">▶</button>
           <button id="ym-next" class="mu-btn" type="button" aria-label="Next">⏭</button>
+          <button id="ym-repeat" class="mu-btn" type="button" aria-label="Repeat">🔁</button>
         </div>
-        <h3 class="ym-upnext-title">Up next</h3>
-        <div id="ym-queue"></div>
+        <div id="ym-queue-wrap" hidden>
+          <h3 class="ym-upnext-title">Up next</h3>
+          <div id="ym-queue"></div>
+        </div>
       </div>
-      <p id="ym-status" class="muted"></p>
-      <div id="ym-home"></div>
-      <div id="ym-list"></div>
+
+      <div id="ym-view">
+        <p id="ym-status" class="muted"></p>
+        <div id="ym-home"></div>
+        <div id="ym-list"></div>
+      </div>
+    </div>
+
+    <div id="ym-mini" hidden>
+      <img id="ym-mini-art" alt="">
+      <div class="mu-meta" id="ym-mini-meta">
+        <div id="ym-mini-title"> </div>
+        <div id="ym-mini-artist"> </div>
+      </div>
+      <button id="ym-mini-prev" class="mu-btn" type="button" aria-label="Previous">⏮</button>
+      <button id="ym-mini-play" class="mu-btn" type="button" aria-label="Play or pause">▶</button>
+      <button id="ym-mini-next" class="mu-btn" type="button" aria-label="Next">⏭</button>
     </div>
 
     <div id="section-other" hidden>
@@ -225,6 +245,6 @@
   <p id="player-note" class="muted" hidden></p>
 </div>
 
-<script src="app.js?v=20"></script>
+<script src="app.js?v=21"></script>
 </body>
 </html>
