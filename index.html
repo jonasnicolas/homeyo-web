@@ -14,7 +14,7 @@
 <meta name="apple-mobile-web-app-title" content="Homeyo">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=26">
+<link rel="stylesheet" href="style.css?v=27">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
 </head>
@@ -80,6 +80,14 @@
       <p class="muted">Signed in as <span id="settings-email"></span></p>
       <h2>Your addons</h2>
       <ul id="addons-list" class="card-list"></ul>
+      <form id="ad-form">
+        <label>Addon URL
+          <input id="ad-url" type="url" placeholder="https://…/manifest.json">
+        </label>
+        <button class="btn btn-primary" type="submit">Add addon</button>
+        <p id="ad-error" class="error" hidden></p>
+      </form>
+      <p id="ad-status" class="muted"></p>
       <button id="reload-addons" class="btn btn-ghost" type="button">Reload</button>
       <button id="sign-out" class="btn btn-ghost" type="button">Sign out</button>
 
@@ -298,6 +306,6 @@
   <p id="player-note" class="muted" hidden></p>
 </div>
 
-<script src="app.js?v=26"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>
