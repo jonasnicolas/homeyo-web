@@ -190,6 +190,25 @@ input:focus,select:focus{outline:2px solid #fff;outline-offset:0}
   #ot-search-form input{width:170px}
 }
 
+/* ---------- Sports (W4, DESIGN-SPEC S7) ---------- */
+#section-sports{padding:28px var(--rail-pad) 48px}
+.sp-toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:14px}
+.sp-chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;flex:1}
+.sp-chips::-webkit-scrollbar{display:none}
+.sp-chip{flex:none;border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:20px;padding:8px 14px;font-size:14px;font-weight:600;cursor:pointer}
+.sp-chip.selected{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.sp-league{font-size:16px;font-weight:600;margin:24px 0 10px}
+.sp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.sp-card{background:var(--card);border-radius:12px;padding:14px 16px}
+.sp-team{display:flex;align-items:center;gap:10px;padding:4px 0}
+.sp-team img{width:34px;height:34px;object-fit:contain;flex:none}
+.sp-team .tn{font-size:17px;font-weight:600;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp-team .ts{font-size:24px;font-weight:700}
+.sp-status{color:var(--text2);font-size:13px;margin-top:8px;display:flex;align-items:center;gap:6px}
+.sp-live-dot{width:8px;height:8px;border-radius:50%;background:var(--yt-red);display:inline-block}
+.sp-live{color:var(--yt-red);font-weight:700}
+.sp-watch{margin-top:10px;height:40px}
+
 /* ---------- Compact (phone): bottom bar, 20px insets (iOS port deviation) ---------- */
 @media (max-width:720px){
   :root{--rail-pad:20px}
