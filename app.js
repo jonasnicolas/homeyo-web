@@ -882,12 +882,14 @@ async function playLive(c){
   let sbToken = "";
   try { const { data } = await client.auth.getSession(); sbToken = data && data.session ? data.session.access_token : ""; } catch (e) { /* proxy attempt will fail over */ }
   const candidates = liveCandidates(c);
-  let idx = 0, settled = false, lastErr = "";
+  let idx = 0, settled = false;
+  const errs = [];
+  if (!(window.Hls && Hls.isSupported())) errs.push("hls.js unsupported in this browser");
   const fail = () => {
     if (settled) return;
     idx++;
     if (idx < candidates.length) attempt();
-    else { settled = true; playerNote(liveFailMsg(candidates[0].url) + (lastErr ? " [" + lastErr + "]" : "")); }
+    else { settled = true; playerNote(liveFailMsg(candidates[0].url) + (errs.length ? " [" + errs.join(" | ").slice(0, 400) + "]" : "")); }
   };
   const attempt = () => {
     const cand = candidates[idx];
@@ -907,17 +909,17 @@ async function playLive(c){
       hls = new Hls(cfg); hls.loadSource(src); hls.attachMedia(video);
       hls.on(Hls.Events.ERROR, (_e, data) => {
         if (data && data.fatal){
-          lastErr = "try " + (idx + 1) + (cand.proxy ? " (proxy)" : "") + ": " + (data.details || data.type || "error") +
-            (data.response && data.response.code ? " http " + data.response.code : "");
+          errs.push("try " + (idx + 1) + (cand.proxy ? " proxy" : "") + ": " + (data.type || "") + "/" + (data.details || "") +
+            (data.response && data.response.code ? " http " + data.response.code : ""));
           fail();
         }
       });
       hls.on(Hls.Events.MANIFEST_PARSED, () => { settled = true; playerNote(""); });
     } else if (!cand.proxy) {
       video.src = cand.url;
-      video.onerror = () => { lastErr = "try " + (idx + 1) + ": video error " + (video.error ? video.error.code : "?"); fail(); };
+      video.onerror = () => { errs.push("try " + (idx + 1) + ": video error " + (video.error ? video.error.code : "?")); fail(); };
       video.oncanplay = () => { settled = true; playerNote(""); };
-    } else { fail(); return; }
+    } else { errs.push("try " + (idx + 1) + " proxy: skipped, hls unsupported"); fail(); return; }
     video.play().catch(() => { /* user can press play */ });
   };
   attempt();
