@@ -14,7 +14,7 @@
 <meta name="apple-mobile-web-app-title" content="Homeyo">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=27">
+<link rel="stylesheet" href="style.css?v=28">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
 </head>
@@ -166,12 +166,16 @@
             <button id="tv-view-guide" class="btn btn-ghost" type="button">Guide</button>
           </div>
           <input id="tv-search" type="search" placeholder="Search channels">
-          <select id="tv-group"><option value="">All groups</option></select>
           <button id="tv-manage" class="btn btn-ghost" type="button">Playlists</button>
         </div>
         <p id="tv-status" class="muted"></p>
-        <div id="tv-list"></div>
-        <div id="tv-guide" hidden></div>
+        <div class="tv-layout">
+          <div id="tv-groups"></div>
+          <div class="tv-content">
+            <div id="tv-list"></div>
+            <div id="tv-guide" hidden></div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -306,6 +310,6 @@
   <p id="player-note" class="muted" hidden></p>
 </div>
 
-<script src="app.js?v=27"></script>
+<script src="app.js?v=28"></script>
 </body>
 </html>
