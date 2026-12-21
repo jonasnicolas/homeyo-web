@@ -499,6 +499,17 @@ async function fetchText(url, timeoutMs = 30000){
     return await r.text();
   } finally { clearTimeout(t); }
 }
+/* Direct first; if the server blocks the browser (CORS), retry through the
+   proxy Edge Function with the signed-in session (proxyFetch is declared in
+   the OneTube section; it is only called at runtime, after all defs load). */
+async function fetchTextSmart(url){
+  try { return await fetchText(url); }
+  catch (e) {
+    const r = await proxyFetch(url, { method: "GET" });
+    if (!r.ok) throw new Error("HTTP " + r.status + " via proxy");
+    return await r.text();
+  }
+}
 function parseEpg(xmlText){
   const doc = new DOMParser().parseFromString(xmlText, "text/xml");
   const map = {};
@@ -561,7 +572,7 @@ async function initLiveTV(force){
   status.textContent = "Loading playlist…";
   tvChannels = []; tvEpg = {};
   try {
-    const text = await fetchText(key);
+    const text = await fetchTextSmart(key);
     const parsed = parseM3U(text);
     tvChannels = parsed.channels;
     if (p.kind !== "xtream" && parsed.epg) p.epg = parsed.epg;
@@ -574,14 +585,14 @@ async function initLiveTV(force){
     const epgUrl = playlistEpgUrl(p);
     if (epgUrl){
       try {
-        const xml = await fetchText(epgUrl, 45000);
+        const xml = await fetchTextSmart(epgUrl);
         tvEpg = parseEpg(xml);
         status.textContent = tvChannels.length + " channels · guide loaded";
         renderTV();
       } catch (e) { status.textContent = tvChannels.length + " channels · guide could not be loaded (" + e.message + ")"; }
     }
   } catch (e) {
-    status.textContent = "Playlist could not be loaded (" + (e.message || "blocked") + "). Many IPTV servers block browser access; that is what the planned proxy is for.";
+    status.textContent = "Playlist could not be loaded (" + (e.message || "blocked") + "), directly or through the proxy. Check the playlist details.";
   }
 }
 function tvFiltered(){
@@ -685,7 +696,7 @@ function playLive(c){
   if (/\.m3u8(\?|#|$)/i.test(url) && window.Hls && Hls.isSupported()){
     hls = new Hls(); hls.loadSource(url); hls.attachMedia(video);
     hls.on(Hls.Events.ERROR, (_e, data) => {
-      if (data && data.fatal) playerNote("This channel's stream could not be played in the browser. The server may block browser access; that is what the planned proxy is for.");
+      if (data && data.fatal) playerNote("This channel's stream could not be played in the browser. Live streams are not routed through the proxy, so a server that blocks browsers cannot be worked around here.");
     });
   } else {
     video.src = url;
@@ -727,6 +738,19 @@ $("tv-manage").addEventListener("click", () => { $("tv-main").hidden = true; $("
    Browse/search via InnerTube from the browser (same clients the iOS app
    rotates). Playback is the YouTube IFrame embed, per the plan. Account
    features are a stretch goal and are not in W3. */
+/* The proxy (Supabase Edge Function "proxy" in the homeyo project) forwards
+   requests browsers cannot make directly. It only answers signed-in users. */
+const PROXY_URL = SUPABASE_URL + "/functions/v1/proxy";
+async function proxyFetch(target, options = {}){
+  const { data } = await sb.auth.getSession();
+  const token = data && data.session ? data.session.access_token : "";
+  if (!token) throw new Error("not signed in");
+  const r = await fetch(PROXY_URL + "?url=" + encodeURIComponent(target), {
+    ...options,
+    headers: { "Authorization": "Bearer " + token, "apikey": ANON_KEY, ...(options.headers || {}) }
+  });
+  return r;
+}
 const OT_CLIENTS = [
   { key: "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8",
     context: { client: { clientName: "WEB", clientVersion: "2.20240726.00.00", hl: "en", gl: "US" } } },
@@ -746,10 +770,13 @@ let otStarted = false;
 let otCols = Number(localStorage.getItem("homeyo_ot_cols") || 5);
 
 async function otPost(path, body){
+  // Direct InnerTube from a browser is CORS-blocked (verified on device
+  // 2026-12-20); everything goes through the proxy with the user's session.
   let lastErr = null;
   for (const c of OT_CLIENTS){
     try {
-      const r = await fetch("https://www.youtube.com/youtubei/v1/" + path + "?key=" + c.key + "&prettyPrint=false", {
+      const target = "https://www.youtube.com/youtubei/v1/" + path + "?key=" + c.key + "&prettyPrint=false";
+      const r = await proxyFetch(target, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ context: c.context, ...body })
@@ -760,6 +787,20 @@ async function otPost(path, body){
   }
   throw lastErr || new Error("request failed");
 }
+async function otSearchVideos(query){
+  const json = await otPost("search", { query });
+  return otCollect(json).flatMap(r => r.videos);
+}
+/* Logged-out WEB browse returns an empty home grid (verified via proxy
+   2026-12-20), so the Home tab is rails built from searches, which work. */
+const OT_HOME_RAILS = [
+  { title: "Trending", query: "trending now" },
+  { title: "Live now", query: "live stream now" },
+  { title: "Music", query: "music videos" },
+  { title: "News", query: "news today" },
+  { title: "Sports", query: "sports highlights" },
+  { title: "Gaming", query: "gaming videos" }
+];
 function otText(node){
   if (!node) return "";
   if (node.simpleText) return node.simpleText;
@@ -887,15 +928,16 @@ async function otLoadTab(id){
   const tab = OT_TABS.find(t => t.id === id);
   try {
     if (id === "home"){
-      const json = await otPost("browse", { browseId: "FEwhat_to_watch" });
-      otRenderRows(otCollect(json), "Home");
+      const rails = await Promise.all(OT_HOME_RAILS.map(async (rail) => {
+        try { return { title: rail.title, videos: await otSearchVideos(rail.query) }; }
+        catch (e) { return { title: rail.title, videos: [] }; }
+      }));
+      otRenderRows(rails.filter(r => r.videos.length), "Home");
     } else {
-      const json = await otPost("search", { query: tab.query });
-      const rows = otCollect(json);
-      otRenderGrid(rows.flatMap(r => r.videos));
+      otRenderGrid(await otSearchVideos(tab.query));
     }
   } catch (e) {
-    otMessage("Could not load OneTube", "YouTube blocked the browser request (" + (e.message || "failed") + "). If this keeps happening, the fix is the proxy from the plan; tell Muse.", true);
+    otMessage("Could not load OneTube", "The request failed (" + (e.message || "failed") + "). Check your connection and retry.", true);
   }
 }
 async function otSearch(q){
@@ -904,11 +946,9 @@ async function otSearch(q){
   document.querySelectorAll(".ot-tab").forEach(el => el.classList.remove("selected"));
   otLoading();
   try {
-    const json = await otPost("search", { query: q });
-    const rows = otCollect(json);
-    otRenderGrid(rows.flatMap(r => r.videos));
+    otRenderGrid(await otSearchVideos(q));
   } catch (e) {
-    otMessage("Search failed", "YouTube blocked the browser request (" + (e.message || "failed") + ").", true);
+    otMessage("Search failed", "The request failed (" + (e.message || "failed") + ").", true);
   }
 }
 function otWatch(v){
