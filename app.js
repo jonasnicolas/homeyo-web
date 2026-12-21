@@ -1922,5 +1922,9 @@ function render(sess){
   } else { loadedForUser = null; }
 }
 buildNav();
+/* W7: service worker registration (network-first shell, see sw.js). */
+if ("serviceWorker" in navigator){
+  window.addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(() => {}); });
+}
 client.auth.onAuthStateChange((_e, sess) => render(sess));
 client.auth.getSession().then(({ data }) => render(data.session));
