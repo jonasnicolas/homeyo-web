@@ -1255,6 +1255,12 @@ function initMusic(){
   $("ym-next").addEventListener("click", () => ymStep(1));
   $("ym-prev").addEventListener("click", () => ymStep(-1));
   $("ym-playbtn").addEventListener("click", () => {
+    if (ymFallback){
+      const playing = $("ym-playbtn").textContent === "⏸";
+      ymFallbackCommand(playing ? "pauseVideo" : "playVideo");
+      $("ym-playbtn").textContent = playing ? "▶" : "⏸";
+      return;
+    }
     if (!ymPlayer || !ymPlayer.getPlayerState) return;
     const st = ymPlayer.getPlayerState();
     if (st === 1) ymPlayer.pauseVideo(); else ymPlayer.playVideo();
@@ -1352,20 +1358,55 @@ function ymEnsureApi(){
     if (ymPendingId){ const id = ymPendingId; ymPendingId = null; ymCreatePlayer(id); }
   };
 }
+let ymPlayingSeen = false;
+let ymFallback = false;
 function ymCreatePlayer(id){
+  ymPlayingSeen = false;
   ymPlayer = new YT.Player("ym-yt", {
     host: "https://www.youtube-nocookie.com",
     width: "100%", height: "100%",
     videoId: id,
     playerVars: { autoplay: 1, rel: 0, playsinline: 1 },
     events: {
+      onReady: (e) => { try { e.target.playVideo(); } catch (err) {} ymArmWatchdog(); },
       onStateChange: (e) => {
         if (e.data === YT.PlayerState.ENDED){ ymStep(1); return; }
+        if (e.data === YT.PlayerState.PLAYING) ymPlayingSeen = true;
         $("ym-playbtn").textContent = e.data === YT.PlayerState.PLAYING ? "⏸" : "▶";
         ymSeekLoop(e.data === YT.PlayerState.PLAYING);
       }
     }
   });
+}
+function ymArmWatchdog(){
+  // First-play autoplay can stall because the API loads after the tap.
+  // If nothing is playing 3s after a play attempt, swap in a plain
+  // autoplay embed for this video so the tap always ends in music.
+  const v = ymQueue[ymIndex];
+  if (!v) return;
+  setTimeout(() => {
+    if (ymPlayingSeen || ymFallback) return;
+    if (!ymPlayer || !ymPlayer.getPlayerState) return;
+    const st = ymPlayer.getPlayerState();
+    if (st !== YT.PlayerState.PLAYING){
+      ymFallback = true;
+      try { ymPlayer.destroy(); } catch (e) {}
+      ymPlayer = null;
+      const wrap = $("ym-yt");
+      wrap.innerHTML = "";
+      const ifr = document.createElement("iframe");
+      ifr.id = "ym-fallback-frame";
+      ifr.src = "https://www.youtube-nocookie.com/embed/" + v.id + "?autoplay=1&rel=0&enablejsapi=1&playsinline=1";
+      ifr.allow = "autoplay; encrypted-media; picture-in-picture";
+      ifr.allowFullscreen = true;
+      wrap.appendChild(ifr);
+      $("ym-playbtn").textContent = "⏸";
+    }
+  }, 3000);
+}
+function ymFallbackCommand(func){
+  const ifr = document.getElementById("ym-fallback-frame");
+  if (ifr && ifr.contentWindow) ifr.contentWindow.postMessage(JSON.stringify({ event: "command", func: func, args: "" }), "*");
 }
 function ymSeekLoop(on){
   if (ymSeekTimer){ clearInterval(ymSeekTimer); ymSeekTimer = null; }
@@ -1388,7 +1429,17 @@ function ymPlayQueue(list, i){
   $("ym-now-sub").textContent = v.channel || "";
   $("ym-cur").textContent = "0:00"; $("ym-seek").value = "0";
   ymRenderQueue();
-  if (ymPlayer && ymPlayer.loadVideoById) ymPlayer.loadVideoById(v.id);
+  if (ymFallback){
+    const ifr = document.getElementById("ym-fallback-frame");
+    if (ifr) ifr.src = "https://www.youtube-nocookie.com/embed/" + v.id + "?autoplay=1&rel=0&enablejsapi=1&playsinline=1";
+    $("ym-playbtn").textContent = "⏸";
+  }
+  else if (ymPlayer && ymPlayer.loadVideoById){
+    ymPlayingSeen = false;
+    ymPlayer.loadVideoById(v.id);
+    try { ymPlayer.playVideo(); } catch (e) {}
+    ymArmWatchdog();
+  }
   else if (ymApiReady) ymCreatePlayer(v.id);
   else { ymPendingId = v.id; ymEnsureApi(); }
   document.querySelectorAll(".ym-row").forEach(el => el.classList.toggle("playing", Number(el.dataset.idx) === i));
