@@ -1219,6 +1219,7 @@ const YM_RAILS = [
 const YM_HIST_KEY = "homeyo_ym_history";
 let ymQueue = [];
 let ymIndex = -1;
+let ymArtMode = true;
 let ymStarted = false;
 let ymPlayer = null;
 let ymApiReady = false;
@@ -1254,6 +1255,10 @@ function initMusic(){
   });
   $("ym-next").addEventListener("click", () => ymStep(1));
   $("ym-prev").addEventListener("click", () => ymStep(-1));
+  $("ym-vmode").addEventListener("click", () => {
+    ymArtMode = !ymArtMode;
+    ymApplyArtMode();
+  });
   $("ym-playbtn").addEventListener("click", () => {
     if (ymFallback){
       const playing = $("ym-playbtn").textContent === "⏸";
@@ -1401,6 +1406,7 @@ function ymArmWatchdog(){
       ifr.allowFullscreen = true;
       wrap.appendChild(ifr);
       $("ym-playbtn").textContent = "▶";
+      ymApplyArtMode();
       const note = $("ym-note");
       note.textContent = "This browser will not autoplay: tap the play button in the video once to start the music.";
       note.hidden = false;
@@ -1410,6 +1416,11 @@ function ymArmWatchdog(){
 function ymFallbackCommand(func){
   const ifr = document.getElementById("ym-fallback-frame");
   if (ifr && ifr.contentWindow) ifr.contentWindow.postMessage(JSON.stringify({ event: "command", func: func, args: "" }), "*");
+}
+function ymApplyArtMode(){
+  const show = ymArtMode && !ymFallback;
+  $("ym-art").style.display = show ? "block" : "none";
+  $("ym-vmode").textContent = ymArtMode ? "Watch video" : "Artwork";
 }
 function ymSeekLoop(on){
   if (ymSeekTimer){ clearInterval(ymSeekTimer); ymSeekTimer = null; }
@@ -1428,6 +1439,8 @@ function ymPlayQueue(list, i){
   if (!v) return;
   ymHistoryAdd(v);
   $("ym-player-wrap").hidden = false;
+  $("ym-art").src = v.thumb || "";
+  ymApplyArtMode();
   $("ym-now").textContent = v.title;
   $("ym-now-sub").textContent = v.channel || "";
   $("ym-cur").textContent = "0:00"; $("ym-seek").value = "0";
