@@ -1649,6 +1649,7 @@ function ymSyncFavBtn(){
   $("ym-fav").classList.toggle("on", !!(v && ymIsFav(v.id)));
 }
 function ymOpenNp(){
+  showSection("music");
   ymNpOpen = true;
   $("ym-player-wrap").hidden = false;
   $("ym-view").hidden = true;
