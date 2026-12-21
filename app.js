@@ -1072,24 +1072,46 @@ async function spEnsureChannels(){
     tvChannels = parseM3U(text).channels;
   } catch (e) { /* matching just stays off */ }
 }
-function spMatchChannel(ev){
-  if (!tvChannels.length) return null;
-  let best = null, bestScore = 0;
-  const chanNames = tvChannels.map(c => ({ c, n: " " + c.name.toLowerCase() + " " }));
-  for (const t of ev.teams){
-    const tokens = (t.name + " " + t.short).toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2);
-    if (!tokens.length) continue;
-    for (const { c, n } of chanNames){
-      let score = 0;
-      for (const tok of tokens) if (n.includes(" " + tok) || n.includes(tok + " ") || n.includes(tok)) score++;
-      // require the mascot (last word of the full name) or 2+ token hits
-      const mascot = t.name.toLowerCase().split(/\s+/).pop();
-      if (score >= 2 || (mascot && mascot.length > 2 && n.includes(mascot))) {
-        if (score > bestScore){ bestScore = score; best = c; }
-      }
+/* Channel matching must stay off the main thread's critical path: a big
+   IPTV playlist has 10k+ channels, and the first version rescanned all of
+   them for every game, freezing the page (Jonas, 2026-12-20). Now: one
+   inverted word index per channel list, candidates by mascot lookup only,
+   and the result is cached on the event. */
+let spWordIndex = null;
+function spBuildIndex(){
+  if (spWordIndex && spWordIndex.src === tvChannels) return spWordIndex.map;
+  const map = new Map();
+  for (const c of tvChannels){
+    const words = new Set(c.name.toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2));
+    for (const w of words){
+      if (!map.has(w)) map.set(w, []);
+      map.get(w).push(c);
     }
   }
-  return best;
+  spWordIndex = { src: tvChannels, map };
+  return map;
+}
+function spMatchChannel(ev){
+  if (!tvChannels.length) return null;
+  if (ev._watch !== undefined) return ev._watch;
+  const map = spBuildIndex();
+  let best = null, bestScore = 0;
+  const seen = new Set();
+  for (const t of ev.teams){
+    const mascot = t.name.toLowerCase().split(/\s+/).pop();
+    if (!mascot || mascot.length <= 2) continue;
+    const tokens = new Set((t.name + " " + t.short).toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2));
+    for (const c of (map.get(mascot) || [])){
+      if (seen.has(c)) continue;
+      seen.add(c);
+      const words = new Set(c.name.toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2));
+      let score = 0;
+      for (const tok of tokens) if (words.has(tok)) score++;
+      if (score > bestScore){ bestScore = score; best = c; }
+    }
+  }
+  ev._watch = bestScore >= 1 ? best : null;
+  return ev._watch;
 }
 function spCard(ev){
   const card = document.createElement("div"); card.className = "sp-card";
