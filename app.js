@@ -149,32 +149,83 @@ async function loadAddonsInner(){
   heroSet = false; $("hero").hidden = true;
   const { data, error } = await client.from("addons").select("*").order("position", { ascending: true });
   if (error){ homeStatus.textContent = "Could not load addons: " + error.message; return; }
-  const rows = (data || []).filter(r => r.enabled !== false);
+  addonRows = data || [];
+  const rows = addonRows.filter(r => r.enabled !== false);
   addons = rows.map(r => ({ url: r.url, ...parseAddonUrl(r.url), manifest: null, manifestError: "" }));
 
-  for (const a of addons){
-    const li = document.createElement("li");
-    const nameEl = document.createElement("div"); nameEl.className = "name"; nameEl.textContent = a.url;
-    const urlEl = document.createElement("div"); urlEl.className = "url"; urlEl.textContent = "Loading manifest…";
-    li.appendChild(nameEl); li.appendChild(urlEl); addonsList.appendChild(li);
-    a._nameEl = nameEl; a._statusEl = urlEl;
+  if (!addons.length){
+    homeStatus.textContent = addonRows.length
+      ? "All your addons are disabled. Re-enable one in Settings."
+      : "No addons on this account yet. Add one below in Settings, Addons.";
+    renderAddonManager();
+    return;
   }
-  if (!addons.length){ homeStatus.textContent = "No addons on this account yet. Add them in the iOS app and they will show up here."; return; }
 
   await Promise.all(addons.map(async (a) => {
     try {
       a.manifest = await fetchJSON(a.manifestUrl);
-      a._nameEl.textContent = a.manifest.name || a.url;
-      a._statusEl.textContent = (a.manifest.version ? "v" + a.manifest.version + " · " : "") + a.url;
     } catch (e) {
       a.manifestError = e.message || "fetch failed";
-      a._statusEl.textContent = "Manifest could not be read (" + a.manifestError + "). It may block browser access.";
     }
   }));
 
   homeStatus.textContent = "";
+  renderAddonManager();
   await loadContinueWatching();
   await loadCatalogs();
+}
+
+/* ---------------- Addon manager (Settings) ----------------
+   The addons table is the account's source of truth, shared with the
+   native app: add, remove and enable/disable here sync everywhere. */
+let addonRows = [];
+function renderAddonManager(){
+  addonsList.innerHTML = "";
+  for (const r of addonRows){
+    const a = addons.find(x => x.url === r.url);
+    const li = document.createElement("li");
+    const nameEl = document.createElement("div"); nameEl.className = "name";
+    nameEl.textContent = (a && a.manifest && a.manifest.name) || r.url;
+    const urlEl = document.createElement("div"); urlEl.className = "url";
+    if (r.enabled === false) urlEl.textContent = "Disabled · " + r.url;
+    else if (a && a.manifest) urlEl.textContent = (a.manifest.version ? "v" + a.manifest.version + " · " : "") + r.url;
+    else if (a && a.manifestError) urlEl.textContent = "Manifest could not be read (" + a.manifestError + "). It may block browser access.";
+    else urlEl.textContent = r.url;
+    li.appendChild(nameEl); li.appendChild(urlEl);
+    const row = document.createElement("div"); row.className = "pl-actions";
+    const tog = document.createElement("button");
+    tog.className = "btn btn-ghost"; tog.type = "button";
+    tog.textContent = r.enabled === false ? "Enable" : "Disable";
+    tog.addEventListener("click", async () => {
+      tog.disabled = true;
+      await client.from("addons").update({ enabled: r.enabled === false }).eq("user_id", await w6UserId()).eq("url", r.url);
+      loadAddons();
+    });
+    const del = document.createElement("button");
+    del.className = "btn btn-ghost"; del.type = "button"; del.textContent = "Remove";
+    del.addEventListener("click", async () => {
+      if (!window.confirm("Remove this addon from your account? It will disappear from the native app too.")) return;
+      await client.from("addons").delete().eq("user_id", await w6UserId()).eq("url", r.url);
+      loadAddons();
+    });
+    row.appendChild(tog); row.appendChild(del); li.appendChild(row);
+    addonsList.appendChild(li);
+  }
+}
+async function adAddAddon(e){
+  e.preventDefault();
+  const err = $("ad-error"), status = $("ad-status");
+  err.hidden = true; status.textContent = "";
+  const url = $("ad-url").value.trim();
+  if (!url || !/^https?:\/\//i.test(url)){ err.textContent = "Paste the addon's manifest URL (or its base URL)."; err.hidden = false; return; }
+  const uid = await w6UserId();
+  if (!uid) return;
+  const pos = addonRows.reduce((m, r) => Math.max(m, r.position || 0), 0) + 1;
+  const { error } = await client.from("addons").insert({ user_id: uid, url, position: pos, enabled: true });
+  if (error){ err.textContent = "Could not add it: " + error.message; err.hidden = false; return; }
+  $("ad-url").value = "";
+  status.textContent = "Added. It is live here now and syncs to the native app.";
+  loadAddons();
 }
 
 /* ---------------- Hero (Modern home §7b) ---------------- */
@@ -557,13 +608,20 @@ function renderPlaylistManager(){
     const n = document.createElement("div"); n.className = "name"; n.textContent = p.name || (p.kind === "xtream" ? "Xtream" : "M3U");
     const u = document.createElement("div"); u.className = "url";
     u.textContent = p.kind === "xtream" ? xtreamBase(p) + " · " + p.user : p.url;
+    let acEl = null;
+    if (p.kind === "xtream" && p.account){
+      acEl = document.createElement("div"); acEl.className = "url";
+      acEl.textContent = p.account.status
+        + (p.account.exp ? " · expires " + new Date(p.account.exp * 1000).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) : "")
+        + (p.account.max ? " · " + p.account.max + " connection" + (Number(p.account.max) > 1 ? "s" : "") : "");
+    }
     const del = document.createElement("button");
     del.className = "btn btn-ghost"; del.type = "button"; del.textContent = "Remove"; del.style.marginTop = "10px"; del.style.height = "40px";
     del.addEventListener("click", () => {
       tvPlaylists = tvPlaylists.filter(x => x !== p); tvSave(); tvLoadedFor = "";
       renderPlaylistManager(); initLiveTV(true);
     });
-    li.appendChild(n); li.appendChild(u); li.appendChild(del); ul.appendChild(li);
+    li.appendChild(n); li.appendChild(u); if (acEl) li.appendChild(acEl); li.appendChild(del); ul.appendChild(li);
   }
   const sel = $("tv-active"); sel.innerHTML = "";
   tvPlaylists.forEach((p, i) => {
@@ -722,7 +780,7 @@ $("tv-kind").addEventListener("change", () => {
   const xt = $("tv-kind").value === "xtream";
   $("tv-m3u-fields").hidden = xt; $("tv-xtream-fields").hidden = !xt;
 });
-$("tv-add-form").addEventListener("submit", (e) => {
+$("tv-add-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const err = $("tv-form-error"); err.hidden = true;
   const kind = $("tv-kind").value;
@@ -732,6 +790,23 @@ $("tv-add-form").addEventListener("submit", (e) => {
     const server = $("tv-server").value.trim(), user = $("tv-user").value.trim(), pass = $("tv-pass").value;
     if (!server || !user || !pass){ err.textContent = "Server, username and password are all required."; err.hidden = false; return; }
     p = { kind, name: name || "Xtream", server, user, pass };
+    /* Verify the login against the panel like the native app does:
+       player_api answers with the account's real status. A panel that
+       answers auth != 1 means bad credentials, so refuse the save. A
+       panel that cannot be reached at all saves unverified. */
+    try {
+      const apiUrl = xtreamBase(p) + "/player_api.php?username=" + encodeURIComponent(user) + "&password=" + encodeURIComponent(pass);
+      const info = JSON.parse(await fetchTextSmart(apiUrl));
+      const ui = info && info.user_info;
+      if (ui){
+        if (Number(ui.auth) !== 1){ err.textContent = "The server rejected this login. Check the username and password."; err.hidden = false; return; }
+        p.account = {
+          status: ui.status || "Active",
+          exp: ui.exp_date ? Number(ui.exp_date) : null,
+          max: ui.max_connections || null
+        };
+      }
+    } catch (e2) { p.account = { status: "Unverified" }; }
   } else {
     const url = $("tv-url").value.trim();
     if (!url){ err.textContent = "Playlist URL is required."; err.hidden = false; return; }
@@ -1836,6 +1911,7 @@ function initPluginsTorBox(){
   if (!w6Started){
     w6Started = true;
     $("pl-form").addEventListener("submit", plAddRepo);
+    $("ad-form").addEventListener("submit", adAddAddon);
     $("tb-form").addEventListener("submit", tbConnect);
     $("tb-disconnect").addEventListener("click", () => {
       localStorage.removeItem(TB_KEY);
