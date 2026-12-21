@@ -4,7 +4,7 @@
    stale shell is worse than no cache). The cache is only an offline
    fallback. Cross-origin requests (Supabase, addons, the proxy) are
    never intercepted. */
-const CACHE = "homeyo-shell-v26";
+const CACHE = "homeyo-shell-v27";
 self.addEventListener("install", (e) => { self.skipWaiting(); });
 self.addEventListener("activate", (e) => {
   e.waitUntil(
