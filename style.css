@@ -328,6 +328,20 @@ input:focus,select:focus{outline:2px solid #fff;outline-offset:0}
 #ym-mini-artist{color:var(--text2);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #ym-mini-meta{cursor:pointer}
 
+/* ---------- Plugins + TorBox (W6, in Settings) ---------- */
+#section-settings h2{margin-top:34px}
+#pl-form{max-width:560px}
+.pl-repo{background:var(--card);border-radius:12px;padding:14px 16px;margin-bottom:12px;max-width:720px}
+.pl-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.pl-name{font-weight:700}
+.pl-url{color:var(--text2);font-size:12px;margin-top:3px;word-break:break-all}
+.pl-prov{display:flex;align-items:center;gap:10px;padding:8px 0 0;cursor:pointer}
+.pl-prov input{width:20px;height:20px}
+#tb-form{max-width:560px}
+.tb-file{display:flex;align-items:baseline;justify-content:space-between;gap:12px;background:var(--card);border-radius:12px;padding:12px 16px;margin-bottom:8px;max-width:720px}
+.tb-file .n{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tb-file .m{color:var(--text2);font-size:12px;flex:none}
+
 /* ---------- Compact (phone): bottom bar, 20px insets (iOS port deviation) ---------- */
 @media (max-width:720px){
   :root{--rail-pad:20px}
