@@ -330,7 +330,7 @@ input:focus,select:focus{outline:2px solid #fff;outline-offset:0}
 
 /* ---------- Plugins + TorBox (W6, in Settings) ---------- */
 #section-settings h2{margin-top:34px}
-#pl-form{max-width:560px}
+#pl-form,#ad-form{max-width:560px}
 .pl-repo{background:var(--card);border-radius:12px;padding:14px 16px;margin-bottom:12px;max-width:720px}
 .pl-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .pl-name{font-weight:700}
