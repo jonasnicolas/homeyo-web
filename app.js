@@ -1371,7 +1371,7 @@ function ymCreatePlayer(id){
       onReady: (e) => { try { e.target.playVideo(); } catch (err) {} ymArmWatchdog(); },
       onStateChange: (e) => {
         if (e.data === YT.PlayerState.ENDED){ ymStep(1); return; }
-        if (e.data === YT.PlayerState.PLAYING) ymPlayingSeen = true;
+        if (e.data === YT.PlayerState.PLAYING){ ymPlayingSeen = true; $("ym-note").hidden = true; }
         $("ym-playbtn").textContent = e.data === YT.PlayerState.PLAYING ? "⏸" : "▶";
         ymSeekLoop(e.data === YT.PlayerState.PLAYING);
       }
@@ -1400,7 +1400,10 @@ function ymArmWatchdog(){
       ifr.allow = "autoplay; encrypted-media; picture-in-picture";
       ifr.allowFullscreen = true;
       wrap.appendChild(ifr);
-      $("ym-playbtn").textContent = "⏸";
+      $("ym-playbtn").textContent = "▶";
+      const note = $("ym-note");
+      note.textContent = "This browser will not autoplay: tap the play button in the video once to start the music.";
+      note.hidden = false;
     }
   }, 3000);
 }
@@ -1432,7 +1435,8 @@ function ymPlayQueue(list, i){
   if (ymFallback){
     const ifr = document.getElementById("ym-fallback-frame");
     if (ifr) ifr.src = "https://www.youtube-nocookie.com/embed/" + v.id + "?autoplay=1&rel=0&enablejsapi=1&playsinline=1";
-    $("ym-playbtn").textContent = "⏸";
+    $("ym-playbtn").textContent = "▶";
+    $("ym-note").hidden = false;
   }
   else if (ymPlayer && ymPlayer.loadVideoById){
     ymPlayingSeen = false;
