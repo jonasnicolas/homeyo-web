@@ -362,6 +362,12 @@ input:focus,select:focus{outline:2px solid #fff;outline-offset:0}
   body{font-size:18px}
 }
 
+/* ---------- Search + Library ---------- */
+#section-search,#section-library{padding:28px var(--rail-pad) 40px}
+#se-form{display:flex;gap:10px;margin:14px 0;max-width:720px}
+#se-form input{flex:1}
+#section-search .rail-section,#section-library .rail-section{margin-left:calc(-1 * var(--rail-pad));margin-right:calc(-1 * var(--rail-pad))}
+
 /* ---------- Compact (phone): bottom bar, 20px insets (iOS port deviation) ---------- */
 @media (max-width:720px){
   :root{--rail-pad:20px}
