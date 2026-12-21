@@ -744,12 +744,12 @@ $("tv-manage").addEventListener("click", () => { $("tv-main").hidden = true; $("
    requests browsers cannot make directly. It only answers signed-in users. */
 const PROXY_URL = SUPABASE_URL + "/functions/v1/proxy";
 async function proxyFetch(target, options = {}){
-  const { data } = await sb.auth.getSession();
+  const { data } = await client.auth.getSession();
   const token = data && data.session ? data.session.access_token : "";
   if (!token) throw new Error("not signed in");
   const r = await fetch(PROXY_URL + "?url=" + encodeURIComponent(target), {
     ...options,
-    headers: { "Authorization": "Bearer " + token, "apikey": ANON_KEY, ...(options.headers || {}) }
+    headers: { "Authorization": "Bearer " + token, "apikey": SUPABASE_ANON_KEY, ...(options.headers || {}) }
   });
   return r;
 }
@@ -930,11 +930,14 @@ async function otLoadTab(id){
   const tab = OT_TABS.find(t => t.id === id);
   try {
     if (id === "home"){
+      let firstErr = null;
       const rails = await Promise.all(OT_HOME_RAILS.map(async (rail) => {
         try { return { title: rail.title, videos: await otSearchVideos(rail.query) }; }
-        catch (e) { return { title: rail.title, videos: [] }; }
+        catch (e) { if (!firstErr) firstErr = e; return { title: rail.title, videos: [] }; }
       }));
-      otRenderRows(rails.filter(r => r.videos.length), "Home");
+      const good = rails.filter(r => r.videos.length);
+      if (!good.length && firstErr) throw firstErr;
+      otRenderRows(good, "Home");
     } else {
       otRenderGrid(await otSearchVideos(tab.query));
     }
