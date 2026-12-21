@@ -342,6 +342,26 @@ input:focus,select:focus{outline:2px solid #fff;outline-offset:0}
 .tb-file .n{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tb-file .m{color:var(--text2);font-size:12px;flex:none}
 
+/* ---------- W7: TV / large-screen pass + focus visibility ---------- */
+:focus{outline:none}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+@media (min-width:1400px){
+  :root{--rail-pad:72px}
+  .poster-card{width:160px}
+  .poster-card .thumb{width:160px;height:240px}
+  .rail{gap:16px}
+  .hero-text #hero-title{font-size:44px;line-height:50px}
+  .ym-grid{grid-template-columns:repeat(5,1fr)}
+  .ym-genres{grid-template-columns:repeat(4,1fr)}
+  #section-music,#section-sports,#section-livetv,#section-settings{max-width:1560px}
+  .tv-guide-wrap{font-size:14px}
+}
+@media (min-width:2000px){
+  .poster-card{width:190px}
+  .poster-card .thumb{width:190px;height:285px}
+  body{font-size:18px}
+}
+
 /* ---------- Compact (phone): bottom bar, 20px insets (iOS port deviation) ---------- */
 @media (max-width:720px){
   :root{--rail-pad:20px}
