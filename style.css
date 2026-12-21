@@ -240,6 +240,23 @@ input:focus,select:focus{outline:2px solid #fff;outline-offset:0}
 .mu-btn{width:44px;height:44px;border-radius:50%;border:0;background:var(--card);color:var(--text);font-size:16px;cursor:pointer;flex:none}
 .mu-btn:hover{box-shadow:0 0 0 2px #fff}
 
+/* ---------- Music as YouTube page (W5, Jonas's pick 2026-12-20) ---------- */
+#ym-search-form{display:flex;gap:10px;margin:14px 0}
+#ym-search-form input{flex:1}
+#ym-chips{margin:6px 0 4px}
+#ym-player-wrap{margin-top:14px}
+.ym-nowrow{display:flex;align-items:center;gap:12px;margin-top:12px}
+#ym-now{flex:1;font-weight:600}
+.ym-step{display:flex;gap:8px}
+.ym-row{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:var(--card);border:0;border-radius:12px;padding:8px 12px;color:var(--text);cursor:pointer;margin-bottom:8px}
+.ym-row:hover{box-shadow:0 0 0 2px #fff}
+.ym-row.playing{box-shadow:0 0 0 2px var(--yt-red)}
+.ym-row img{width:112px;height:63px;object-fit:cover;border-radius:8px;background:#000;flex:none}
+.ym-row .tt{flex:1;min-width:0}
+.ym-row .tt .t{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ym-row .tt .a{display:block;color:var(--text2);font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ym-row .dur{color:var(--text2);font-size:12px;flex:none}
+
 /* ---------- Compact (phone): bottom bar, 20px insets (iOS port deviation) ---------- */
 @media (max-width:720px){
   :root{--rail-pad:20px}
