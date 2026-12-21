@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#0D0D0D">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=21">
+<link rel="stylesheet" href="style.css?v=22">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
 </head>
@@ -75,6 +75,36 @@
       <ul id="addons-list" class="card-list"></ul>
       <button id="reload-addons" class="btn btn-ghost" type="button">Reload</button>
       <button id="sign-out" class="btn btn-ghost" type="button">Sign out</button>
+
+      <h2>Plugins</h2>
+      <p class="muted">Plugin repos live in your Homeyo account and sync with the native app. Enabled state is shared; web playback from plugin providers is not wired yet, your addons cover web streaming.</p>
+      <form id="pl-form">
+        <label>Repo URL
+          <input id="pl-url" type="url" placeholder="https://…/manifest.json">
+        </label>
+        <button class="btn btn-primary" type="submit">Add repo</button>
+        <p id="pl-error" class="error" hidden></p>
+      </form>
+      <p id="pl-status" class="muted"></p>
+      <div id="pl-repos"></div>
+
+      <h2>TorBox</h2>
+      <div id="tb-setup">
+        <p class="muted">Connect TorBox with your API key (TorBox app or torbox.app, Settings, API). The key is stored in this browser only.</p>
+        <form id="tb-form">
+          <label>API key
+            <input id="tb-key" type="password" autocomplete="off" placeholder="TorBox API key">
+          </label>
+          <button class="btn btn-primary" type="submit">Connect</button>
+          <p id="tb-error" class="error" hidden></p>
+        </form>
+      </div>
+      <div id="tb-main" hidden>
+        <p id="tb-account" class="muted"></p>
+        <p id="tb-status" class="muted"></p>
+        <div id="tb-files"></div>
+        <button id="tb-disconnect" class="btn btn-ghost" type="button">Disconnect</button>
+      </div>
     </div>
 
     <div id="section-livetv" hidden>
@@ -245,6 +275,6 @@
   <p id="player-note" class="muted" hidden></p>
 </div>
 
-<script src="app.js?v=21"></script>
+<script src="app.js?v=22"></script>
 </body>
 </html>
