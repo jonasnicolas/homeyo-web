@@ -1752,6 +1752,7 @@ async function seSearch(q){
   const seen = new Set(), byType = {};
   for (const m of all){
     if (!m || !m.id) continue;
+    if (m.type === "tv") m = { ...m, type: "series" };
     const key = (m.type || "") + ":" + m.id;
     if (seen.has(key)) continue;
     seen.add(key);
