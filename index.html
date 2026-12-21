@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#0D0D0D">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
 </head>
@@ -162,6 +162,16 @@
       </div>
     </div>
 
+    <div id="section-sports" hidden>
+      <h1>Sports</h1>
+      <div class="sp-toolbar">
+        <div id="sp-chips" class="sp-chips"></div>
+        <button id="sp-refresh" class="btn btn-ghost" type="button">Refresh</button>
+      </div>
+      <p id="sp-status" class="muted"></p>
+      <div id="sp-list"></div>
+    </div>
+
     <div id="section-other" hidden>
       <h1 id="other-title"></h1>
       <p id="other-text" class="muted"></p>
@@ -180,6 +190,6 @@
   <p id="player-note" class="muted" hidden></p>
 </div>
 
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
