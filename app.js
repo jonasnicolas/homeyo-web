@@ -39,7 +39,7 @@ const NAV = [
   { id: "search", label: "Search", icon: "search", phase: "Search arrives with the Discover phase, after Live TV." },
   { id: "library", label: "Library", icon: "library", phase: "Library arrives in a later phase. Your library items already sync from the iOS app." },
   { id: "livetv", label: "Live TV", icon: "livetv" },
-  { id: "sports", label: "Sports", icon: "sports", phase: "Sports arrives in phase W4, with the same ESPN data as the iOS app." },
+  { id: "sports", label: "Sports", icon: "sports" },
   { divider: true },
   { id: "onetube", label: "OneTube", icon: "onetube" },
   { id: "music", label: "Music", icon: "music", phase: "Music arrives in phase W5, starting with Navidrome." }
@@ -79,8 +79,11 @@ function showSection(id){
   if (id === "livetv") initLiveTV();
   $("section-onetube").hidden = id !== "onetube";
   if (id === "onetube") initOneTube();
+  $("section-sports").hidden = id !== "sports";
+  spActive = id === "sports";
+  if (id === "sports") initSports();
   const other = $("section-other");
-  if (id !== "home" && id !== "settings" && id !== "livetv" && id !== "onetube"){
+  if (id !== "home" && id !== "settings" && id !== "livetv" && id !== "onetube" && id !== "sports"){
     const item = NAV.find(n => n.id === id);
     other.hidden = false;
     $("other-title").textContent = item ? item.label : "";
@@ -1001,6 +1004,173 @@ $("ot-back").addEventListener("click", () => {
   $("ot-iframe").src = "";
   $("ot-watch").hidden = true; $("ot-content").hidden = false;
 });
+
+/* ---------------- Sports (W4) ----------------
+   ESPN public JSON (no key, CORS open; proxy fallback via fetchTextSmart).
+   Slate per DESIGN-SPEC S7: 8 leagues x today +/- 1 day, deduped,
+   live-first sort. Watch matches a team against the Live TV channels. */
+const SP_LEAGUES = [
+  { id: "nfl", label: "NFL", path: "football/nfl" },
+  { id: "nba", label: "NBA", path: "basketball/nba" },
+  { id: "wnba", label: "WNBA", path: "basketball/wnba" },
+  { id: "nhl", label: "NHL", path: "hockey/nhl" },
+  { id: "mlb", label: "MLB", path: "baseball/mlb" },
+  { id: "mls", label: "MLS", path: "soccer/usa.1" },
+  { id: "epl", label: "EPL", path: "soccer/eng.1" },
+  { id: "ucl", label: "Champions League", path: "soccer/uefa.champions" }
+];
+let spEvents = {}; // leagueId -> [event]
+let spFilter = "all";
+let spStarted = false;
+let spActive = false;
+let spChannelsTried = false;
+
+function spDateStr(d){
+  return d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0");
+}
+async function spLoadLeague(league){
+  const seen = new Map();
+  for (const off of [-1, 0, 1]){
+    const d = new Date(); d.setDate(d.getDate() + off);
+    try {
+      const text = await fetchTextSmart("https://site.api.espn.com/apis/site/v2/sports/" + league.path + "/scoreboard?dates=" + spDateStr(d));
+      const json = JSON.parse(text);
+      for (const e of (json.events || [])) if (!seen.has(e.id)) seen.set(e.id, spEvent(e, league));
+    } catch (err) { /* league day failed; others still load */ }
+  }
+  return [...seen.values()];
+}
+function spEvent(e, league){
+  const comp = (e.competitions || [])[0] || {};
+  const teams = (comp.competitors || []).map(c => ({
+    name: (c.team || {}).displayName || "",
+    short: (c.team || {}).shortDisplayName || "",
+    logo: (c.team || {}).logo || "",
+    score: c.score === undefined || c.score === null ? "" : String(c.score),
+    homeAway: c.homeAway || ""
+  })).sort((a, b) => (a.homeAway === "home" ? 0 : 1) - (b.homeAway === "home" ? 0 : 1));
+  const st = (e.status || {}).type || {};
+  return { id: e.id, league: league.id, leagueLabel: league.label, date: new Date(e.date),
+           state: st.state || "pre", detail: st.shortDetail || st.detail || "", teams };
+}
+function spSortEvents(list){
+  const rank = { in: 0, pre: 1, post: 2 };
+  return list.sort((a, b) => {
+    const r = rank[a.state] - rank[b.state];
+    if (r) return r;
+    return a.state === "post" ? b.date - a.date : a.date - b.date;
+  });
+}
+async function spEnsureChannels(){
+  if (tvChannels.length || spChannelsTried) return;
+  spChannelsTried = true;
+  tvStore();
+  if (!tvPlaylists.length) return;
+  try {
+    const text = await fetchTextSmart(playlistM3uUrl(tvPlaylists[0]));
+    tvChannels = parseM3U(text).channels;
+  } catch (e) { /* matching just stays off */ }
+}
+function spMatchChannel(ev){
+  if (!tvChannels.length) return null;
+  let best = null, bestScore = 0;
+  const chanNames = tvChannels.map(c => ({ c, n: " " + c.name.toLowerCase() + " " }));
+  for (const t of ev.teams){
+    const tokens = (t.name + " " + t.short).toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2);
+    if (!tokens.length) continue;
+    for (const { c, n } of chanNames){
+      let score = 0;
+      for (const tok of tokens) if (n.includes(" " + tok) || n.includes(tok + " ") || n.includes(tok)) score++;
+      // require the mascot (last word of the full name) or 2+ token hits
+      const mascot = t.name.toLowerCase().split(/\s+/).pop();
+      if (score >= 2 || (mascot && mascot.length > 2 && n.includes(mascot))) {
+        if (score > bestScore){ bestScore = score; best = c; }
+      }
+    }
+  }
+  return best;
+}
+function spCard(ev){
+  const card = document.createElement("div"); card.className = "sp-card";
+  for (const t of ev.teams){
+    const row = document.createElement("div"); row.className = "sp-team";
+    if (t.logo){ const img = document.createElement("img"); img.loading = "lazy"; img.src = t.logo; img.alt = ""; row.appendChild(img); }
+    const nm = document.createElement("span"); nm.className = "tn"; nm.textContent = t.name;
+    const sc = document.createElement("span"); sc.className = "ts";
+    sc.textContent = ev.state === "pre" ? "" : t.score;
+    row.appendChild(nm); row.appendChild(sc); card.appendChild(row);
+  }
+  const status = document.createElement("div"); status.className = "sp-status";
+  if (ev.state === "in"){
+    const dot = document.createElement("span"); dot.className = "sp-live-dot";
+    const live = document.createElement("span"); live.className = "sp-live"; live.textContent = "LIVE";
+    status.appendChild(dot); status.appendChild(live);
+    status.appendChild(document.createTextNode(ev.detail || ""));
+  } else if (ev.state === "pre"){
+    status.textContent = ev.date.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) +
+      " · " + ev.date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  } else {
+    status.textContent = ev.detail || "Final";
+  }
+  card.appendChild(status);
+  const chan = spMatchChannel(ev);
+  if (chan){
+    const b = document.createElement("button");
+    b.className = "btn btn-ghost sp-watch"; b.type = "button";
+    b.textContent = "Watch on " + chan.name;
+    b.addEventListener("click", () => playLive(chan));
+    card.appendChild(b);
+  }
+  return card;
+}
+function spRender(){
+  const list = $("sp-list"); list.innerHTML = "";
+  let any = false;
+  for (const league of SP_LEAGUES){
+    if (spFilter !== "all" && spFilter !== league.id) continue;
+    const events = spSortEvents((spEvents[league.id] || []).slice());
+    if (!events.length) continue;
+    any = true;
+    const h = document.createElement("div"); h.className = "sp-league"; h.textContent = league.label;
+    list.appendChild(h);
+    const grid = document.createElement("div"); grid.className = "sp-grid";
+    for (const ev of events) grid.appendChild(spCard(ev));
+    list.appendChild(grid);
+  }
+  if (!any) list.innerHTML = '<p class="muted">No games in the slate for this filter.</p>';
+}
+async function spLoad(){
+  $("sp-status").textContent = "Loading scores…";
+  await spEnsureChannels();
+  const results = await Promise.all(SP_LEAGUES.map(async (l) => [l.id, await spLoadLeague(l)]));
+  spEvents = {};
+  let total = 0;
+  for (const [id, evs] of results){ spEvents[id] = evs; total += evs.length; }
+  $("sp-status").textContent = total + " games · updated " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) +
+    (tvChannels.length ? " · channel matching on" : " · add a Live TV playlist to enable Watch matching");
+  spRender();
+}
+function initSports(){
+  if (!spStarted){
+    spStarted = true;
+    const chips = $("sp-chips"); chips.innerHTML = "";
+    const all = [{ id: "all", label: "All" }, ...SP_LEAGUES];
+    for (const l of all){
+      const b = document.createElement("button");
+      b.className = "sp-chip" + (l.id === spFilter ? " selected" : ""); b.type = "button";
+      b.textContent = l.label; b.dataset.league = l.id;
+      b.addEventListener("click", () => {
+        spFilter = l.id;
+        document.querySelectorAll(".sp-chip").forEach(el => el.classList.toggle("selected", el.dataset.league === l.id));
+        spRender();
+      });
+      chips.appendChild(b);
+    }
+    $("sp-refresh").addEventListener("click", spLoad);
+    setInterval(() => { if (spActive) spLoad(); }, 60000);
+  }
+  spLoad();
+}
 
 /* ---------------- Auth ---------------- */
 $("sign-in-form").addEventListener("submit", async (e) => {
