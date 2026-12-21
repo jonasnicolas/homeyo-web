@@ -861,9 +861,28 @@ function liveCandidates(c){
   let m3 = url;
   if (/\.ts(\?|$)/i.test(m3)) m3 = m3.replace(/\.ts(\?|$)/, ".m3u8$1");
   else if (tvActivePlaylist && tvActivePlaylist.kind === "xtream" && !/\.[a-z0-9]{2,5}(\?|#|$)/i.test(m3)) m3 = m3 + ".m3u8";
-  push(m3, false);
-  if (m3.startsWith("http://")) push("https://" + m3.slice(7), false);
-  if (/\.m3u8(\?|#|$)/i.test(m3)) push(m3, true);
+  /* Xtream panels come in two shapes: some serve HLS at the same
+     address as the raw stream, others only under /live/ (Jonas's
+     panel: the extension-less root address is raw TS, root .m3u8 is
+     a 404, and /live/<creds>/<id>.m3u8 is the HLS playlist, verified
+     against his panel 2026-12-21). Generate both shapes. */
+  const bases = [m3];
+  if (tvActivePlaylist && tvActivePlaylist.kind === "xtream"){
+    try {
+      const u = new URL(m3);
+      const segs = u.pathname.split("/").filter(Boolean);
+      if (segs.length && segs[0] !== "live" && segs.length <= 4){
+        const v = new URL(m3); v.pathname = "/live/" + segs.join("/"); bases.push(v.toString());
+      } else if (segs[0] === "live" && segs.length > 1){
+        const v = new URL(m3); v.pathname = "/" + segs.slice(1).join("/"); bases.push(v.toString());
+      }
+    } catch (e) { /* not a parseable URL; single-shape is fine */ }
+  }
+  for (const b of bases){
+    push(b, false);
+    if (b.startsWith("http://")) push("https://" + b.slice(7), false);
+    if (/\.m3u8(\?|#|$)/i.test(b)) push(b, true);
+  }
   push(url, false);
   if (url.startsWith("http://")) push("https://" + url.slice(7), false);
   return out;
