@@ -45,7 +45,9 @@ const NAV = [
   { id: "music", label: "Music", icon: "music", phase: "Music arrives in phase W5, starting with Navidrome." }
 ];
 const NAV_BOTTOM = [{ id: "settings", label: "Settings", icon: "settings" }];
-const BAR = ["home", "livetv", "onetube", "music", "settings"];
+/* Phone bottom bar: the spec's 5 plus Search and Library, which have no
+   other entry point on a phone (Jonas flagged their absence 2026-12-20). */
+const BAR = ["home", "search", "library", "livetv", "onetube", "music", "settings"];
 
 function navButton(item, cls){
   const b = document.createElement("button");
