@@ -288,6 +288,46 @@ input:focus,select:focus{outline:2px solid #fff;outline-offset:0}
 .ym-upnext-title{margin:20px 0 10px;font-size:16px}
 .ym-row.played{opacity:.45}
 
+/* ---------- Music native copy (W5.2, Jonas's screenshots 2026-12-20) ---------- */
+.ym-head{display:flex;align-items:center;justify-content:space-between}
+.ym-tabs{display:flex;gap:8px;overflow-x:auto;padding:6px 0 2px;scrollbar-width:none}
+.ym-tabs::-webkit-scrollbar{display:none}
+.ym-tab{flex:none;height:38px;padding:0 16px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--text);cursor:pointer;font-weight:600}
+.ym-tab.selected{background:#fff;color:#000;border-color:#fff}
+.ym-sect{margin:22px 0 10px;font-size:18px}
+.ym-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.ym-gcard{background:none;border:0;color:var(--text);cursor:pointer;text-align:left;padding:0;min-width:0}
+.ym-gcard img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;background:var(--card);display:block}
+.ym-gcard.wide img{aspect-ratio:16/9}
+.ym-gcard:hover img{box-shadow:0 0 0 2px #fff}
+.ym-gcard .ct{display:block;font-weight:600;font-size:13px;line-height:17px;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ym-gcard .cc{display:block;color:var(--text2);font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ym-eyebrow{color:var(--text2);letter-spacing:.14em;font-size:12px;font-weight:700;margin:14px 0 4px}
+#ym-now{font-weight:800;font-size:26px;line-height:32px;margin-top:14px;white-space:normal;overflow:visible}
+#ym-now-sub{color:var(--text2);font-size:15px;margin-top:4px}
+.ym-np-actions{display:flex;gap:14px;margin-top:16px}
+.mu-btn.on{color:var(--yt-red);box-shadow:0 0 0 2px var(--yt-red)}
+.mu-btn.sm{width:36px;height:36px;font-size:14px}
+#ym-fav.on{color:#FF3B5C;box-shadow:0 0 0 2px #FF3B5C}
+.ym-genres{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.ym-genre{height:64px;border-radius:12px;border:0;background:var(--card);color:var(--text);font-weight:700;font-size:16px;cursor:pointer;text-align:left;padding:0 16px}
+.ym-genre:hover{box-shadow:0 0 0 2px #fff}
+.ym-setrow{display:flex;align-items:center;justify-content:space-between;background:var(--card);border-radius:12px;padding:14px 16px;margin-bottom:10px;cursor:pointer}
+.ym-setrow select{height:38px}
+.ym-rowpref{display:flex;align-items:center;gap:8px;background:var(--card);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.ym-rowpref .n{flex:1;font-weight:600}
+.btn.sm{height:36px;padding:0 12px;font-size:13px}
+.ym-integ{background:var(--card);border-radius:12px;padding:14px 16px;margin-bottom:10px}
+.ym-integ .t{font-weight:700}
+.ym-integ .d{color:var(--text2);font-size:13px;margin-top:3px}
+#ym-mini{position:fixed;left:0;right:0;bottom:64px;z-index:11;background:var(--bg-elev);border-top:1px solid var(--border);align-items:center;gap:12px;padding:10px 16px}
+#ym-mini:not([hidden]){display:flex}
+@media (min-width:721px){ #ym-mini{left:72px;bottom:0} }
+#ym-mini img{width:44px;height:44px;border-radius:8px;object-fit:cover;background:var(--card)}
+#ym-mini-title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ym-mini-artist{color:var(--text2);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ym-mini-meta{cursor:pointer}
+
 /* ---------- Compact (phone): bottom bar, 20px insets (iOS port deviation) ---------- */
 @media (max-width:720px){
   :root{--rail-pad:20px}
