@@ -1197,242 +1197,91 @@ function initSports(){
   spLoad();
 }
 
-/* ---------------- Music (W5, Navidrome/Subsonic) ----------------
-   Server details in localStorage (device-local, like playlists). Auth is
-   the Subsonic legacy hex-encoded password scheme (p=enc:...), which
-   Navidrome accepts; a hand-rolled MD5 for token auth failed its test
-   vectors in the sandbox and was dropped rather than shipped broken.
-   API JSON goes direct first, proxy fallback (fetchTextSmart-style);
-   audio streams and cover art load directly (no CORS needed for media). */
-const MU_KEY = "homeyo_navidrome";
-let muServer = null; // {server, user, pass}
-let muView = "albums";
-let muQueue = [];
-let muIndex = -1;
-let muScrobbled = false;
-let muStarted = false;
+/* ---------------- Music (W5, YouTube music page) ----------------
+   Jonas picked a YouTube music page over running a Navidrome server
+   (2026-12-20). It reuses the OneTube pipe: InnerTube search via the
+   proxy, embed playback. The Navidrome/Subsonic build from earlier the
+   same day was replaced before it was ever connected. */
+const YM_MOODS = [
+  { label: "Top hits", query: "top hits 2026 official music video" },
+  { label: "New releases", query: "new music releases this week official video" },
+  { label: "Hip-Hop", query: "hip hop music videos 2026" },
+  { label: "R&B", query: "r&b music videos" },
+  { label: "Pop", query: "pop music videos 2026" },
+  { label: "Rock", query: "rock music videos" },
+  { label: "Country", query: "country music videos 2026" },
+  { label: "Latin", query: "latin music videos 2026" },
+  { label: "Gospel", query: "gospel music videos" },
+  { label: "Throwbacks", query: "throwback hits official music video" }
+];
+let ymQueue = [];
+let ymIndex = -1;
+let ymStarted = false;
 
-function muLoad(){ try { muServer = JSON.parse(localStorage.getItem(MU_KEY) || "null"); } catch (e) { muServer = null; } }
-function muAuthParams(){
-  const hex = [...muServer.pass].map(ch => ch.charCodeAt(0).toString(16).padStart(2, "0")).join("");
-  return "u=" + encodeURIComponent(muServer.user) + "&p=enc:" + hex + "&v=1.16.1&c=HomeyoWeb&f=json";
-}
-function muUrl(endpoint, extra = ""){
-  return muServer.server.replace(/\/$/, "") + "/rest/" + endpoint + ".view?" + muAuthParams() + (extra ? "&" + extra : "");
-}
-async function muApi(endpoint, extra = ""){
-  const url = muUrl(endpoint, extra);
-  let text;
-  try { text = await fetchText(url); }
-  catch (e) {
-    const r = await proxyFetch(url, { method: "GET" });
-    if (!r.ok) throw new Error("HTTP " + r.status + " via proxy");
-    text = await r.text();
-  }
-  const json = JSON.parse(text);
-  const resp = json["subsonic-response"];
-  if (!resp || resp.status !== "ok"){
-    const err = resp && resp.error ? resp.error.message : "server error";
-    throw new Error(err || "request failed");
-  }
-  return resp;
-}
-function muAsArray(x){ if (!x) return []; return Array.isArray(x) ? x : [x]; }
-function muCover(id, size = 300){
-  return muUrl("getCoverArt", "id=" + encodeURIComponent(id) + "&size=" + size);
-}
-function muStream(id){ return muUrl("stream", "id=" + encodeURIComponent(id)); }
-function muDur(sec){
-  if (!sec && sec !== 0) return "";
-  const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
-  return m + ":" + String(s).padStart(2, "0");
-}
 function initMusic(){
-  muLoad();
-  const connected = !!muServer;
-  $("mu-setup").hidden = connected;
-  $("mu-main").hidden = !connected;
-  if (!muStarted){
-    muStarted = true;
-    $("mu-form").addEventListener("submit", muConnect);
-    $("mu-disconnect").addEventListener("click", () => {
-      localStorage.removeItem(MU_KEY); muServer = null;
-      $("mu-player").hidden = true; $("mu-audio").pause();
-      initMusic();
-    });
-    $("mu-view-albums").addEventListener("click", () => { muView = "albums"; muRenderTabs(); muLoadAlbums(); });
-    $("mu-view-playlists").addEventListener("click", () => { muView = "playlists"; muRenderTabs(); muLoadPlaylists(); });
-    $("mu-search-form").addEventListener("submit", (e) => { e.preventDefault(); muSearch($("mu-search").value.trim()); });
-    $("mu-play").addEventListener("click", () => {
-      const a = $("mu-audio");
-      if (a.paused) a.play().catch(() => {}); else a.pause();
-    });
-    $("mu-next").addEventListener("click", () => muStep(1));
-    $("mu-prev").addEventListener("click", () => muStep(-1));
-    const audio = $("mu-audio");
-    audio.addEventListener("play", () => { $("mu-play").textContent = "⏸"; });
-    audio.addEventListener("pause", () => { $("mu-play").textContent = "▶"; });
-    audio.addEventListener("ended", () => { muScrobble(true); muStep(1); });
-    audio.addEventListener("timeupdate", () => {
-      if (!muScrobbled && audio.duration && audio.currentTime / audio.duration > 0.5){ muScrobble(true); }
-    });
-  }
-  if (connected) muLoadAlbums();
-}
-function muRenderTabs(){
-  $("mu-view-albums").classList.toggle("selected", muView === "albums");
-  $("mu-view-playlists").classList.toggle("selected", muView === "playlists");
-}
-async function muConnect(e){
-  e.preventDefault();
-  const err = $("mu-error"); err.hidden = true;
-  muServer = { server: $("mu-server").value.trim(), user: $("mu-user").value.trim(), pass: $("mu-pass").value };
-  try {
-    await muApi("ping");
-    localStorage.setItem(MU_KEY, JSON.stringify(muServer));
-    initMusic();
-  } catch (ex) {
-    muServer = null;
-    err.textContent = "Could not connect: " + (ex.message || "failed") + ". Check the address (https required), username and password.";
-    err.hidden = false;
-  }
-}
-async function muLoadAlbums(){
-  muRenderTabs();
-  const status = $("mu-status"), content = $("mu-content");
-  status.textContent = "Loading albums…"; content.innerHTML = "";
-  try {
-    const resp = await muApi("getAlbumList2", "type=newest&size=60");
-    const albums = muAsArray(resp.albumList2 && resp.albumList2.album);
-    status.textContent = albums.length + " newest albums";
-    const grid = document.createElement("div"); grid.className = "mu-grid";
-    for (const al of albums) grid.appendChild(muAlbumCard(al));
-    content.appendChild(grid);
-    if (!albums.length) content.innerHTML = '<p class="muted">No albums returned.</p>';
-  } catch (e) { status.textContent = "Albums failed to load: " + e.message; }
-}
-function muAlbumCard(al){
-  const b = document.createElement("button");
-  b.className = "mu-album"; b.type = "button";
-  const img = document.createElement("img"); img.loading = "lazy";
-  img.src = muCover(al.coverArt || al.id); img.alt = "";
-  const an = document.createElement("div"); an.className = "an"; an.textContent = al.name || al.title || "";
-  const aa = document.createElement("div"); aa.className = "aa"; aa.textContent = (al.artist || "") + (al.year ? " · " + al.year : "");
-  b.appendChild(img); b.appendChild(an); b.appendChild(aa);
-  b.addEventListener("click", () => muOpenAlbum(al));
-  return b;
-}
-async function muOpenAlbum(al){
-  const status = $("mu-status"), content = $("mu-content");
-  status.textContent = "Loading " + (al.name || "album") + "…"; content.innerHTML = "";
-  try {
-    const resp = await muApi("getAlbum", "id=" + encodeURIComponent(al.id));
-    const songs = muAsArray(resp.album && resp.album.song);
-    status.textContent = (al.name || "") + " · " + songs.length + " tracks";
-    muRenderTracks(songs, content);
-  } catch (e) { status.textContent = "Album failed to load: " + e.message; }
-}
-async function muLoadPlaylists(){
-  muRenderTabs();
-  const status = $("mu-status"), content = $("mu-content");
-  status.textContent = "Loading playlists…"; content.innerHTML = "";
-  try {
-    const resp = await muApi("getPlaylists");
-    const pls = muAsArray(resp.playlists && resp.playlists.playlist);
-    status.textContent = pls.length + " playlists";
-    if (!pls.length){ content.innerHTML = '<p class="muted">No playlists on the server.</p>'; return; }
-    for (const pl of pls){
+  if (!ymStarted){
+    ymStarted = true;
+    const chips = $("ym-chips"); chips.innerHTML = "";
+    for (const m of YM_MOODS){
       const b = document.createElement("button");
-      b.className = "mu-track"; b.type = "button";
-      const tt = document.createElement("span"); tt.className = "tt";
-      const t = document.createElement("span"); t.className = "t"; t.textContent = pl.name || "";
-      const a = document.createElement("span"); a.className = "a"; a.textContent = (pl.songCount || 0) + " tracks";
-      tt.appendChild(t); tt.appendChild(a); b.appendChild(tt);
-      b.addEventListener("click", () => muOpenPlaylist(pl));
-      content.appendChild(b);
+      b.className = "sp-chip"; b.type = "button"; b.textContent = m.label;
+      b.addEventListener("click", () => {
+        document.querySelectorAll("#ym-chips .sp-chip").forEach(el => el.classList.toggle("selected", el === b));
+        ymLoad(m.query);
+      });
+      chips.appendChild(b);
     }
-  } catch (e) { status.textContent = "Playlists failed to load: " + e.message; }
-}
-async function muOpenPlaylist(pl){
-  const status = $("mu-status"), content = $("mu-content");
-  status.textContent = "Loading " + (pl.name || "playlist") + "…"; content.innerHTML = "";
-  try {
-    const resp = await muApi("getPlaylist", "id=" + encodeURIComponent(pl.id));
-    const songs = muAsArray(resp.playlist && resp.playlist.entry);
-    status.textContent = (pl.name || "") + " · " + songs.length + " tracks";
-    muRenderTracks(songs, content);
-  } catch (e) { status.textContent = "Playlist failed to load: " + e.message; }
-}
-async function muSearch(q){
-  if (!q) return;
-  const status = $("mu-status"), content = $("mu-content");
-  status.textContent = "Searching…"; content.innerHTML = "";
-  try {
-    const resp = await muApi("search3", "query=" + encodeURIComponent(q) + "&songCount=40&albumCount=12");
-    const songs = muAsArray(resp.searchResult3 && resp.searchResult3.song);
-    const albums = muAsArray(resp.searchResult3 && resp.searchResult3.album);
-    status.textContent = songs.length + " songs, " + albums.length + " albums";
-    if (albums.length){
-      const grid = document.createElement("div"); grid.className = "mu-grid";
-      for (const al of albums) grid.appendChild(muAlbumCard(al));
-      content.appendChild(grid);
-    }
-    muRenderTracks(songs, content);
-  } catch (e) { status.textContent = "Search failed: " + e.message; }
-}
-function muRenderTracks(songs, container){
-  songs.forEach((song, i) => {
-    const row = document.createElement("div");
-    row.className = "mu-track" + (muQueue[muIndex] && muQueue[muIndex].id === song.id ? " playing" : "");
-    row.setAttribute("role", "button");
-    const tt = document.createElement("span"); tt.className = "tt";
-    const t = document.createElement("span"); t.className = "t"; t.textContent = song.title || "";
-    const a = document.createElement("span"); a.className = "a"; a.textContent = (song.artist || "") + (song.album ? " · " + song.album : "");
-    tt.appendChild(t); tt.appendChild(a);
-    const star = document.createElement("button");
-    star.className = "mu-star" + (song.starred ? " on" : ""); star.type = "button";
-    star.textContent = song.starred ? "★" : "☆";
-    star.setAttribute("aria-label", "Star");
-    star.addEventListener("click", async (ev) => {
-      ev.stopPropagation();
-      try {
-        await muApi(song.starred ? "unstar" : "star", "id=" + encodeURIComponent(song.id));
-        song.starred = song.starred ? null : new Date().toISOString();
-        star.className = "mu-star" + (song.starred ? " on" : "");
-        star.textContent = song.starred ? "★" : "☆";
-      } catch (e) { /* leave star as-is */ }
+    chips.firstChild && chips.firstChild.classList.add("selected");
+    $("ym-search-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const q = $("ym-search").value.trim();
+      if (q) ymLoad(q + " music");
     });
-    const dur = document.createElement("span"); dur.className = "dur"; dur.textContent = muDur(song.duration);
-    row.appendChild(tt); row.appendChild(star); row.appendChild(dur);
-    row.addEventListener("click", () => muPlay(songs, i));
-    container.appendChild(row);
-  });
+    $("ym-next").addEventListener("click", () => ymStep(1));
+    $("ym-prev").addEventListener("click", () => ymStep(-1));
+    ymLoad(YM_MOODS[0].query);
+  }
 }
-function muPlay(queue, index){
-  muQueue = queue; muIndex = index; muScrobbled = false;
-  const song = queue[index];
-  if (!song) return;
-  const audio = $("mu-audio");
-  audio.src = muStream(song.id);
-  $("mu-player").hidden = false;
-  $("mu-title").textContent = song.title || "";
-  $("mu-artist").textContent = song.artist || "";
-  $("mu-art").src = song.coverArt ? muCover(song.coverArt, 100) : "";
-  audio.play().catch(() => { /* user can press play */ });
-  muApi("scrobble", "id=" + encodeURIComponent(song.id) + "&submission=false").catch(() => {});
-  document.querySelectorAll(".mu-track").forEach(el => el.classList.remove("playing"));
+async function ymLoad(query){
+  const status = $("ym-status"), list = $("ym-list");
+  status.textContent = "Loading…"; list.innerHTML = "";
+  try {
+    const videos = await otSearchVideos(query);
+    ymQueue = videos; ymIndex = -1;
+    status.textContent = videos.length + " tracks";
+    if (!videos.length){ list.innerHTML = '<p class="muted">Nothing came back for that.</p>'; return; }
+    videos.slice(0, 50).forEach((v, i) => list.appendChild(ymRow(v, i)));
+  } catch (e) {
+    status.textContent = "Music failed to load: " + (e.message || "failed");
+  }
 }
-function muStep(dir){
-  if (!muQueue.length) return;
-  const next = muIndex + dir;
-  if (next < 0 || next >= muQueue.length){ if (dir > 0) $("mu-audio").pause(); return; }
-  muPlay(muQueue, next);
+function ymRow(v, i){
+  const row = document.createElement("div");
+  row.className = "ym-row"; row.setAttribute("role", "button"); row.dataset.idx = String(i);
+  const img = document.createElement("img"); img.loading = "lazy"; img.src = v.thumb; img.alt = "";
+  const tt = document.createElement("span"); tt.className = "tt";
+  const t = document.createElement("span"); t.className = "t"; t.textContent = v.title;
+  const a = document.createElement("span"); a.className = "a"; a.textContent = v.channel || "";
+  tt.appendChild(t); tt.appendChild(a);
+  const dur = document.createElement("span"); dur.className = "dur"; dur.textContent = v.live ? "LIVE" : (v.duration || "");
+  row.appendChild(img); row.appendChild(tt); row.appendChild(dur);
+  row.addEventListener("click", () => ymPlay(i));
+  return row;
 }
-function muScrobble(submit){
-  const song = muQueue[muIndex];
-  if (!song || !submit || muScrobbled) return;
-  muScrobbled = true;
-  muApi("scrobble", "id=" + encodeURIComponent(song.id) + "&submission=true").catch(() => {});
+function ymPlay(i){
+  const v = ymQueue[i];
+  if (!v) return;
+  ymIndex = i;
+  $("ym-player-wrap").hidden = false;
+  $("ym-iframe").src = "https://www.youtube-nocookie.com/embed/" + v.id + "?autoplay=1&rel=0";
+  $("ym-now").textContent = v.title + (v.channel ? " · " + v.channel : "");
+  document.querySelectorAll(".ym-row").forEach(el => el.classList.toggle("playing", Number(el.dataset.idx) === i));
+  window.scrollTo(0, 0);
+}
+function ymStep(dir){
+  const next = ymIndex + dir;
+  if (next < 0 || next >= ymQueue.length) return;
+  ymPlay(next);
 }
 
 /* ---------------- Auth ---------------- */
