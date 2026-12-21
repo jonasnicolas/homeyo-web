@@ -882,12 +882,12 @@ async function playLive(c){
   let sbToken = "";
   try { const { data } = await client.auth.getSession(); sbToken = data && data.session ? data.session.access_token : ""; } catch (e) { /* proxy attempt will fail over */ }
   const candidates = liveCandidates(c);
-  let idx = 0, settled = false;
+  let idx = 0, settled = false, lastErr = "";
   const fail = () => {
     if (settled) return;
     idx++;
     if (idx < candidates.length) attempt();
-    else { settled = true; playerNote(liveFailMsg(candidates[0].url)); }
+    else { settled = true; playerNote(liveFailMsg(candidates[0].url) + (lastErr ? " [" + lastErr + "]" : "")); }
   };
   const attempt = () => {
     const cand = candidates[idx];
@@ -905,11 +905,17 @@ async function playLive(c){
         };
       }
       hls = new Hls(cfg); hls.loadSource(src); hls.attachMedia(video);
-      hls.on(Hls.Events.ERROR, (_e, data) => { if (data && data.fatal) fail(); });
+      hls.on(Hls.Events.ERROR, (_e, data) => {
+        if (data && data.fatal){
+          lastErr = "try " + (idx + 1) + (cand.proxy ? " (proxy)" : "") + ": " + (data.details || data.type || "error") +
+            (data.response && data.response.code ? " http " + data.response.code : "");
+          fail();
+        }
+      });
       hls.on(Hls.Events.MANIFEST_PARSED, () => { settled = true; playerNote(""); });
     } else if (!cand.proxy) {
       video.src = cand.url;
-      video.onerror = fail;
+      video.onerror = () => { lastErr = "try " + (idx + 1) + ": video error " + (video.error ? video.error.code : "?"); fail(); };
       video.oncanplay = () => { settled = true; playerNote(""); };
     } else { fail(); return; }
     video.play().catch(() => { /* user can press play */ });
