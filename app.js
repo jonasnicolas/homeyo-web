@@ -517,7 +517,52 @@ let tvLoadedFor = "";
 let tvView = "list";
 
 function tvStore(){ try { tvPlaylists = JSON.parse(localStorage.getItem(TV_KEY) || "[]"); } catch (e) { tvPlaylists = []; } }
-function tvSave(){ localStorage.setItem(TV_KEY, JSON.stringify(tvPlaylists)); }
+function tvSave(){
+  localStorage.setItem(TV_KEY, JSON.stringify(tvPlaylists));
+  tvPush();
+}
+/* Playlists sync with the account (tv_playlists table, own-rows RLS),
+   localStorage is only a cache. First sync uploads a device-local
+   list when the account has none; after that the account copy wins. */
+let tvSynced = false;
+function tvRowToApp(r){
+  return { kind: r.kind || "m3u", name: r.name || "", url: r.url || undefined, server: r.server || undefined,
+           user: r.username || undefined, pass: r.password || undefined, epg: r.epg || undefined, account: r.account || undefined };
+}
+function tvAppToRow(p, uid, i){
+  return { user_id: uid, name: p.name || (p.kind === "xtream" ? "Xtream" : "M3U playlist"), kind: p.kind || "m3u",
+           url: p.url || null, server: p.server || null, username: p.user || null, password: p.pass || null,
+           epg: p.epg || null, account: p.account || null, position: i, updated_at: new Date().toISOString() };
+}
+async function tvSync(){
+  if (tvSynced) return;
+  const uid = await w6UserId();
+  if (!uid) return;
+  tvSynced = true;
+  try {
+    const { data } = await client.from("tv_playlists").select("*").order("position", { ascending: true });
+    const remote = data || [];
+    if (!remote.length && tvPlaylists.length){
+      for (let i = 0; i < tvPlaylists.length; i++) await client.from("tv_playlists").upsert(tvAppToRow(tvPlaylists[i], uid, i));
+    } else if (remote.length){
+      tvPlaylists = remote.map(tvRowToApp);
+      localStorage.setItem(TV_KEY, JSON.stringify(tvPlaylists));
+    }
+  } catch (e) { /* cache still works offline */ }
+}
+let tvPushBusy = false;
+async function tvPush(){
+  if (tvPushBusy) return;
+  const uid = await w6UserId();
+  if (!uid) return;
+  tvPushBusy = true;
+  try {
+    await client.from("tv_playlists").delete().eq("user_id", uid);
+    for (let i = 0; i < tvPlaylists.length; i++) await client.from("tv_playlists").insert(tvAppToRow(tvPlaylists[i], uid, i));
+    tvSynced = true;
+  } catch (e) { /* cache still works offline */ }
+  tvPushBusy = false;
+}
 function xtreamBase(p){ return String(p.server || "").replace(/\/$/, ""); }
 function playlistM3uUrl(p){
   if (p.kind === "xtream") return xtreamBase(p) + "/get.php?username=" + encodeURIComponent(p.user) + "&password=" + encodeURIComponent(p.pass) + "&type=m3u_plus&output=ts";
@@ -630,7 +675,9 @@ function renderPlaylistManager(){
   });
 }
 async function initLiveTV(force){
-  tvStore(); renderPlaylistManager();
+  tvStore();
+  await tvSync();
+  renderPlaylistManager();
   const has = tvPlaylists.length > 0;
   $("tv-setup").hidden = has;
   $("tv-main").hidden = !has;
