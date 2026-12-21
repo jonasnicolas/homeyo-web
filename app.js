@@ -76,6 +76,7 @@ function showSection(id){
   document.querySelectorAll("[data-nav]").forEach(el => el.classList.toggle("selected", el.dataset.nav === id));
   $("section-home").hidden = id !== "home";
   $("section-settings").hidden = id !== "settings";
+  if (id === "settings") initPluginsTorBox();
   $("section-livetv").hidden = id !== "livetv";
   if (id === "livetv") initLiveTV();
   $("section-onetube").hidden = id !== "onetube";
@@ -1704,6 +1705,194 @@ function ymStep(dir){
   const next = ymIndex + dir;
   if (next < 0 || next >= ymQueue.length) return;
   ymPlayQueue(ymQueue, next, ymNpOpen);
+}
+
+/* ---------------- Plugins + TorBox (W6) ----------------
+   Plugins: repo manager against the account's plugin_repos /
+   plugin_providers tables (the same tables the native app uses, empty
+   until Jonas adds a repo). Adding a repo fetches its manifest
+   (direct, proxy fallback) and registers the providers it lists;
+   enable/disable writes plugin_providers.enabled. If the manifest
+   cannot be read from a browser, the repo is still saved for the
+   native app and the row says so.
+   TorBox: API key in localStorage (browser only). Calls go direct
+   first, then through the proxy with the key in x-target-auth, which
+   proxy v3 forwards as the target's Authorization header. */
+let w6Started = false;
+const TB_KEY = "homeyo_torbox_key";
+
+async function w6UserId(){
+  const { data } = await client.auth.getSession();
+  return data && data.session ? data.session.user.id : null;
+}
+function initPluginsTorBox(){
+  if (!w6Started){
+    w6Started = true;
+    $("pl-form").addEventListener("submit", plAddRepo);
+    $("tb-form").addEventListener("submit", tbConnect);
+    $("tb-disconnect").addEventListener("click", () => {
+      localStorage.removeItem(TB_KEY);
+      $("tb-main").hidden = true; $("tb-setup").hidden = false;
+    });
+  }
+  plLoad();
+  tbInit();
+}
+/* ----- Plugins ----- */
+function plExtractProviders(json){
+  if (!json) return [];
+  if (Array.isArray(json)) return json;
+  if (Array.isArray(json.providers)) return json.providers;
+  if (Array.isArray(json.plugins)) return json.plugins;
+  if (json.provider) return [json.provider];
+  return [];
+}
+async function plLoad(){
+  const status = $("pl-status"), wrap = $("pl-repos");
+  const uid = await w6UserId();
+  if (!uid) return;
+  status.textContent = "Loading…"; wrap.innerHTML = "";
+  const reposRes = await client.from("plugin_repos").select("*").order("position", { ascending: true });
+  const provRes = await client.from("plugin_providers").select("*");
+  if (reposRes.error){ status.textContent = "Plugins failed to load: " + reposRes.error.message; return; }
+  const repos = reposRes.data || [];
+  const provs = provRes.data || [];
+  status.textContent = repos.length ? "" : "No plugin repos yet. Add one above.";
+  for (const repo of repos){
+    const box = document.createElement("div"); box.className = "pl-repo";
+    const head = document.createElement("div"); head.className = "pl-head";
+    const name = document.createElement("span"); name.className = "pl-name"; name.textContent = repo.name || repo.url;
+    const del = document.createElement("button"); del.className = "btn btn-ghost sm"; del.type = "button"; del.textContent = "Remove";
+    del.addEventListener("click", () => plRemoveRepo(repo));
+    head.appendChild(name); head.appendChild(del); box.appendChild(head);
+    const url = document.createElement("div"); url.className = "pl-url"; url.textContent = repo.url;
+    box.appendChild(url);
+    const mine = provs.filter(p => p.repo_url === repo.url);
+    if (!mine.length){
+      const n = document.createElement("p"); n.className = "muted";
+      n.textContent = "No providers registered from this repo in the browser. The native app may still read it.";
+      box.appendChild(n);
+    }
+    for (const p of mine){
+      const row = document.createElement("label"); row.className = "pl-prov";
+      const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !!p.enabled;
+      cb.addEventListener("change", async () => {
+        await client.from("plugin_providers").update({ enabled: cb.checked, updated_at: new Date().toISOString() })
+          .eq("user_id", uid).eq("repo_url", p.repo_url).eq("provider_id", p.provider_id);
+      });
+      const nm = document.createElement("span"); nm.textContent = p.provider_id;
+      row.appendChild(cb); row.appendChild(nm); box.appendChild(row);
+    }
+    wrap.appendChild(box);
+  }
+}
+async function plAddRepo(e){
+  e.preventDefault();
+  const err = $("pl-error"); err.hidden = true;
+  const url = $("pl-url").value.trim();
+  const uid = await w6UserId();
+  if (!url || !uid) return;
+  let name = "";
+  try { name = new URL(url).hostname; } catch (e2) { err.textContent = "That does not look like a URL."; err.hidden = false; return; }
+  let providers = [];
+  let manifestName = "";
+  try {
+    const text = await fetchTextSmart(url);
+    const json = JSON.parse(text);
+    providers = plExtractProviders(json);
+    manifestName = (json && json.name) || "";
+  } catch (e2) { /* saved anyway for the native app */ }
+  const posRes = await client.from("plugin_repos").select("position").order("position", { ascending: false }).limit(1);
+  const position = posRes.data && posRes.data.length ? (posRes.data[0].position + 1) : 0;
+  const ins = await client.from("plugin_repos").insert({ user_id: uid, url: url, name: manifestName || name, position: position });
+  if (ins.error){ err.textContent = "Could not save the repo: " + ins.error.message; err.hidden = false; return; }
+  if (providers.length){
+    await client.from("plugin_providers").delete().eq("user_id", uid).eq("repo_url", url);
+    const rows = providers.map(p => ({
+      user_id: uid, repo_url: url,
+      provider_id: String(p.id || p.name || p.url || "provider"),
+      enabled: true
+    }));
+    await client.from("plugin_providers").insert(rows);
+  }
+  $("pl-url").value = "";
+  plLoad();
+}
+async function plRemoveRepo(repo){
+  const uid = await w6UserId();
+  if (!uid) return;
+  await client.from("plugin_providers").delete().eq("user_id", uid).eq("repo_url", repo.url);
+  await client.from("plugin_repos").delete().eq("user_id", uid).eq("url", repo.url);
+  plLoad();
+}
+/* ----- TorBox ----- */
+function tbKey(){ return localStorage.getItem(TB_KEY) || ""; }
+async function tbApi(path){
+  const key = tbKey();
+  if (!key) throw new Error("no key");
+  const url = "https://api.torbox.app/v1/api" + path;
+  let r;
+  try {
+    r = await fetch(url, { headers: { "Authorization": "Bearer " + key } });
+  } catch (e) {
+    r = await proxyFetch(url, { method: "GET", headers: { "x-target-auth": "Bearer " + key } });
+  }
+  const json = await r.json().catch(() => null);
+  if (!json || json.success === false) throw new Error((json && (json.detail || json.error)) || ("HTTP " + r.status));
+  return json.data;
+}
+function tbSize(bytes){
+  if (!bytes && bytes !== 0) return "";
+  const u = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0, n = bytes;
+  while (n >= 1024 && i < u.length - 1){ n /= 1024; i++; }
+  return n.toFixed(n >= 100 ? 0 : 1) + " " + u[i];
+}
+async function tbInit(){
+  const connected = !!tbKey();
+  $("tb-setup").hidden = connected;
+  $("tb-main").hidden = !connected;
+  if (connected) tbLoadAccount();
+}
+async function tbConnect(e){
+  e.preventDefault();
+  const err = $("tb-error"); err.hidden = true;
+  const key = $("tb-key").value.trim();
+  if (!key) return;
+  localStorage.setItem(TB_KEY, key);
+  try {
+    await tbLoadAccount();
+    $("tb-setup").hidden = true; $("tb-main").hidden = false;
+    $("tb-key").value = "";
+  } catch (ex) {
+    localStorage.removeItem(TB_KEY);
+    err.textContent = "TorBox rejected that key or could not be reached: " + ex.message;
+    err.hidden = false;
+  }
+}
+async function tbLoadAccount(){
+  const acc = $("tb-account"), status = $("tb-status"), files = $("tb-files");
+  status.textContent = "Loading TorBox…"; files.innerHTML = "";
+  const me = await tbApi("/user/me");
+  const planNames = { 0: "Free", 1: "Essential", 2: "Pro", 3: "Pro+" };
+  acc.textContent = "Connected" + (me && me.email ? " as " + me.email : "") +
+    (me && me.plan != null ? " · Plan: " + (planNames[me.plan] || me.plan) : "");
+  try {
+    const list = await tbApi("/torrents/mylist");
+    const items = Array.isArray(list) ? list : [];
+    status.textContent = items.length + " torrents in TorBox";
+    for (const it of items.slice(0, 50)){
+      const row = document.createElement("div"); row.className = "tb-file";
+      const nm = document.createElement("span"); nm.className = "n"; nm.textContent = it.name || it.hash || "torrent";
+      const meta = document.createElement("span"); meta.className = "m";
+      meta.textContent = tbSize(it.size) + (it.download_state ? " · " + it.download_state : "") +
+        (it.progress != null ? " · " + Math.round(it.progress * (it.progress <= 1 ? 100 : 1)) + "%" : "");
+      row.appendChild(nm); row.appendChild(meta); files.appendChild(row);
+    }
+    if (!items.length) files.innerHTML = '<p class="muted">No torrents yet.</p>';
+  } catch (e) {
+    status.textContent = "Account loaded. File list failed: " + e.message;
+  }
 }
 
 /* ---------------- Auth ---------------- */
