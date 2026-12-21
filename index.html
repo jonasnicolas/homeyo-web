@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#0D0D0D">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
 </head>
@@ -174,46 +174,24 @@
 
     <div id="section-music" hidden>
       <h1>Music</h1>
-      <div id="mu-setup">
-        <p class="muted">Connect your Navidrome (or any Subsonic) server. Details are stored in this browser only. The server needs an https address, browsers block plain http servers from an https page.</p>
-        <form id="mu-form">
-          <label>Server address
-            <input id="mu-server" type="url" placeholder="https://music.example.com" required>
-          </label>
-          <label>Username
-            <input id="mu-user" type="text" autocomplete="off" required>
-          </label>
-          <label>Password
-            <input id="mu-pass" type="password" autocomplete="off" required>
-          </label>
-          <button class="btn btn-primary" type="submit">Connect</button>
-          <p id="mu-error" class="error" hidden></p>
-        </form>
-      </div>
-      <div id="mu-main" hidden>
-        <div class="mu-toolbar">
-          <div class="tv-toggle">
-            <button id="mu-view-albums" class="btn btn-ghost selected" type="button">Albums</button>
-            <button id="mu-view-playlists" class="btn btn-ghost" type="button">Playlists</button>
+      <p class="muted">Music from YouTube, through the same pipe as OneTube. Jonas picked this over a Navidrome server on 2026-12-20.</p>
+      <form id="ym-search-form">
+        <input id="ym-search" type="search" placeholder="Search songs, artists">
+        <button class="btn btn-primary" type="submit">Search</button>
+      </form>
+      <div id="ym-chips" class="sp-chips"></div>
+      <div id="ym-player-wrap" hidden>
+        <div class="ot-player"><iframe id="ym-iframe" title="Music player" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
+        <div class="ym-nowrow">
+          <div id="ym-now"> </div>
+          <div class="ym-step">
+            <button id="ym-prev" class="mu-btn" type="button" aria-label="Previous">⏮</button>
+            <button id="ym-next" class="mu-btn" type="button" aria-label="Next">⏭</button>
           </div>
-          <form id="mu-search-form"><input id="mu-search" type="search" placeholder="Search music"></form>
-          <button id="mu-disconnect" class="btn btn-ghost" type="button">Disconnect</button>
         </div>
-        <p id="mu-status" class="muted"></p>
-        <div id="mu-content"></div>
       </div>
-    </div>
-
-    <div id="mu-player" hidden>
-      <img id="mu-art" alt="">
-      <div class="mu-meta">
-        <div id="mu-title"> </div>
-        <div id="mu-artist"> </div>
-      </div>
-      <button id="mu-prev" class="mu-btn" type="button" aria-label="Previous">⏮</button>
-      <button id="mu-play" class="mu-btn" type="button" aria-label="Play or pause">▶</button>
-      <button id="mu-next" class="mu-btn" type="button" aria-label="Next">⏭</button>
-      <audio id="mu-audio"></audio>
+      <p id="ym-status" class="muted"></p>
+      <div id="ym-list"></div>
     </div>
 
     <div id="section-other" hidden>
@@ -234,6 +212,6 @@
   <p id="player-note" class="muted" hidden></p>
 </div>
 
-<script src="app.js?v=13"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>
