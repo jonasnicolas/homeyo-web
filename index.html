@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#0D0D0D">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
 </head>
@@ -172,6 +172,50 @@
       <div id="sp-list"></div>
     </div>
 
+    <div id="section-music" hidden>
+      <h1>Music</h1>
+      <div id="mu-setup">
+        <p class="muted">Connect your Navidrome (or any Subsonic) server. Details are stored in this browser only. The server needs an https address, browsers block plain http servers from an https page.</p>
+        <form id="mu-form">
+          <label>Server address
+            <input id="mu-server" type="url" placeholder="https://music.example.com" required>
+          </label>
+          <label>Username
+            <input id="mu-user" type="text" autocomplete="off" required>
+          </label>
+          <label>Password
+            <input id="mu-pass" type="password" autocomplete="off" required>
+          </label>
+          <button class="btn btn-primary" type="submit">Connect</button>
+          <p id="mu-error" class="error" hidden></p>
+        </form>
+      </div>
+      <div id="mu-main" hidden>
+        <div class="mu-toolbar">
+          <div class="tv-toggle">
+            <button id="mu-view-albums" class="btn btn-ghost selected" type="button">Albums</button>
+            <button id="mu-view-playlists" class="btn btn-ghost" type="button">Playlists</button>
+          </div>
+          <form id="mu-search-form"><input id="mu-search" type="search" placeholder="Search music"></form>
+          <button id="mu-disconnect" class="btn btn-ghost" type="button">Disconnect</button>
+        </div>
+        <p id="mu-status" class="muted"></p>
+        <div id="mu-content"></div>
+      </div>
+    </div>
+
+    <div id="mu-player" hidden>
+      <img id="mu-art" alt="">
+      <div class="mu-meta">
+        <div id="mu-title"> </div>
+        <div id="mu-artist"> </div>
+      </div>
+      <button id="mu-prev" class="mu-btn" type="button" aria-label="Previous">⏮</button>
+      <button id="mu-play" class="mu-btn" type="button" aria-label="Play or pause">▶</button>
+      <button id="mu-next" class="mu-btn" type="button" aria-label="Next">⏭</button>
+      <audio id="mu-audio"></audio>
+    </div>
+
     <div id="section-other" hidden>
       <h1 id="other-title"></h1>
       <p id="other-text" class="muted"></p>
@@ -190,6 +234,6 @@
   <p id="player-note" class="muted" hidden></p>
 </div>
 
-<script src="app.js?v=12"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>
