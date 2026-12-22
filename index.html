@@ -14,7 +14,7 @@
 <meta name="apple-mobile-web-app-title" content="Homeyo">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=29">
+<link rel="stylesheet" href="style.css?v=30">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
 </head>
@@ -156,6 +156,21 @@
           <p id="tv-form-error" class="error" hidden></p>
         </form>
         <ul id="tv-playlists" class="card-list"></ul>
+        <div id="tv-settings">
+          <h2>Live TV settings</h2>
+          <label>Buffer
+            <select id="tv-buffer">
+              <option value="small">Small (starts fast, may stall)</option>
+              <option value="normal">Normal</option>
+              <option value="large">Large (starts slower, steadier)</option>
+            </select>
+          </label>
+          <p class="muted">Applies the next time a channel starts.</p>
+          <h3 class="tv-set-h">Groups (active playlist)</h3>
+          <div id="tv-group-toggles"></div>
+          <h3 class="tv-set-h">Hidden channels</h3>
+          <div id="tv-hidden-list"></div>
+        </div>
       </div>
 
       <div id="tv-main" hidden>
@@ -169,6 +184,8 @@
           <button id="tv-manage" class="btn btn-ghost" type="button">Playlists</button>
         </div>
         <p id="tv-status" class="muted"></p>
+        <div id="tv-resume" hidden><button id="tv-resume-btn" class="btn btn-ghost" type="button"></button></div>
+        <p id="tv-count" class="muted" hidden></p>
         <div class="tv-layout">
           <div id="tv-groups"></div>
           <div class="tv-content">
@@ -304,12 +321,46 @@
 <div id="player-overlay" hidden>
   <div class="player-bar">
     <span id="player-title"></span>
+    <span id="player-live-tools" hidden>
+      <button id="player-last" class="btn btn-ghost" type="button">⏮ Last</button>
+      <button id="player-channels" class="btn btn-ghost" type="button">☰ Channels</button>
+    </span>
     <button id="player-close" class="btn btn-ghost" type="button">✕ Close</button>
   </div>
-  <video id="player" controls playsinline></video>
+  <div class="player-stage">
+    <video id="player" controls playsinline></video>
+    <div id="live-banner" hidden>
+      <img id="live-banner-logo" alt="">
+      <div class="lb-meta">
+        <div id="live-banner-name"></div>
+        <div id="live-banner-now"></div>
+        <div class="tv-prog" id="live-banner-progwrap"><i id="live-banner-prog"></i></div>
+        <div id="live-banner-next"></div>
+      </div>
+    </div>
+    <div id="live-ch-btns" hidden>
+      <button id="live-ch-up" class="live-ch-btn" type="button" aria-label="Channel up">CH+</button>
+      <button id="live-ch-down" class="live-ch-btn" type="button" aria-label="Channel down">CH−</button>
+    </div>
+    <div id="live-list-panel" hidden>
+      <div class="llp-head"><span>Channels</span><button id="live-list-close" class="btn btn-ghost" type="button">✕</button></div>
+      <div id="live-history-wrap" hidden>
+        <div class="llp-sub">History</div>
+        <div id="live-history-row"></div>
+      </div>
+      <div id="live-list-rows"></div>
+    </div>
+    <button id="live-mini-close" class="btn btn-ghost" type="button" hidden aria-label="Stop playback">✕</button>
+  </div>
   <p id="player-note" class="muted" hidden></p>
 </div>
 
-<script src="app.js?v=33"></script>
+<div id="tv-sheet" hidden>
+  <div id="tv-sheet-backdrop"></div>
+  <div id="tv-sheet-panel"><div id="tv-sheet-body"></div></div>
+</div>
+<div id="tv-toast" hidden></div>
+
+<script src="app.js?v=34"></script>
 </body>
 </html>
