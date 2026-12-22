@@ -501,9 +501,13 @@ $("player").addEventListener("timeupdate", () => {
 });
 $("player").addEventListener("pause", () => writeProgress(false));
 $("player").addEventListener("ended", () => writeProgress(true));
-$("player-close").addEventListener("click", () => {
+$("player-close").addEventListener("click", (e) => {
   /* Live TV: Close shrinks to the corner mini player (T3/V5) instead of
-     stopping; the mini player's own ✕ is the full stop. VOD stops here. */
+     stopping; the mini player's own ✕ is the full stop. VOD stops here.
+     stopPropagation matters: the overlay has a click-to-restore handler
+     for mini mode, and without this the same click that minimizes would
+     bubble up and instantly restore (v34 bug, found in acceptance). */
+  e.stopPropagation();
   if (liveCurrent){ minimizeLivePlayer(); return; }
   stopPlayer();
 });
@@ -1142,7 +1146,7 @@ function renderList(){
     });
   }
   const cnt = $("tv-count");
-  if (cnt){ cnt.hidden = !chans.length; cnt.textContent = chans.length ? "Showing " + tvRenderedCount + " of " + chans.length + " channels" : ""; }
+  if (cnt){ cnt.hidden = !chans.length; cnt.textContent = chans.length ? (tvRenderedCount >= chans.length ? chans.length + " channels" : chans.length + " channels · " + tvRenderedCount + " loaded, scroll for more") : ""; }
   updateTvResume();
 }
 function updateTvResume(){
@@ -1226,7 +1230,7 @@ function renderGuide(){
   const plKey = tvActivePlaylist ? playlistM3uUrl(tvActivePlaylist) : "";
   const at = plKey ? tvEpgAtMap[plKey] : 0;
   const stamp = document.createElement("span"); stamp.className = "muted";
-  stamp.textContent = (at ? "Guide updated " + fmtClock(new Date(at)) : "Guide not loaded yet") + " · Showing " + chans.length + " of " + all.length + " channels";
+  stamp.textContent = (at ? "Guide updated " + fmtClock(new Date(at)) : "Guide not loaded yet") + " · Guide shows " + chans.length + " of " + all.length + " channels";
   const ref = document.createElement("button"); ref.type = "button"; ref.className = "btn btn-ghost guide-refresh"; ref.textContent = "↻ Refresh";
   ref.addEventListener("click", () => tvRefreshEpg(true));
   head.appendChild(stamp); head.appendChild(ref);
