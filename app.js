@@ -432,6 +432,13 @@ function playerNote(msg){
 async function playStream(s, ctx){
   const overlay = $("player-overlay"), video = $("player");
   if (hls){ hls.destroy(); hls = null; }
+  /* A live channel may be sitting in the corner mini player on this same
+     overlay; a VOD stream always takes the fullscreen player back. */
+  overlay.classList.remove("mini"); video.controls = true;
+  liveCurrent = null; livePrev = null;
+  $("player-live-tools").hidden = true; $("live-ch-btns").hidden = true;
+  $("live-banner").hidden = true; $("live-list-panel").hidden = true; $("live-mini-close").hidden = true;
+  $("player-close").textContent = "✕ Close";
   video.removeAttribute("src"); video.load();
   playerNote("");
   if (!s.url){
@@ -495,12 +502,34 @@ $("player").addEventListener("timeupdate", () => {
 $("player").addEventListener("pause", () => writeProgress(false));
 $("player").addEventListener("ended", () => writeProgress(true));
 $("player-close").addEventListener("click", () => {
+  /* Live TV: Close shrinks to the corner mini player (T3/V5) instead of
+     stopping; the mini player's own ✕ is the full stop. VOD stops here. */
+  if (liveCurrent){ minimizeLivePlayer(); return; }
+  stopPlayer();
+});
+function stopPlayer(){
   const video = $("player");
   video.pause(); writeProgress(false);
   if (hls){ hls.destroy(); hls = null; }
-  $("player-overlay").hidden = true;
+  const ov = $("player-overlay");
+  ov.hidden = true; ov.classList.remove("mini");
+  video.controls = true;
+  liveCurrent = null; livePrev = null;
+  $("player-live-tools").hidden = true; $("live-ch-btns").hidden = true;
+  $("live-banner").hidden = true; $("live-list-panel").hidden = true; $("live-mini-close").hidden = true;
+  $("player-close").textContent = "✕ Close";
   loadContinueWatching();
-});
+  if (!$("section-livetv").hidden) renderTV();
+}
+function minimizeLivePlayer(){
+  const ov = $("player-overlay"), video = $("player");
+  ov.classList.add("mini");
+  video.controls = false;
+  $("live-list-panel").hidden = true;
+  $("live-banner").hidden = true;
+  $("live-mini-close").hidden = false;
+  if (!$("section-livetv").hidden){ renderTV(); if (liveCurrent) tvScrollToPlaying(); }
+}
 $("detail-back").addEventListener("click", () => showView("home"));
 $("streams-back").addEventListener("click", () => showView(currentMeta ? "detail" : "home"));
 $("reload-addons").addEventListener("click", loadAddons);
@@ -627,8 +656,9 @@ function parseEpg(xmlText){
     const ch = p.getAttribute("channel");
     const start = parseEpgTime(p.getAttribute("start")), stop = parseEpgTime(p.getAttribute("stop"));
     const titleEl = p.querySelector("title");
+    const descEl = p.querySelector("desc");
     if (!ch || !start || !stop) continue;
-    (map[ch] = map[ch] || []).push({ start, stop, title: titleEl ? titleEl.textContent : "" });
+    (map[ch] = map[ch] || []).push({ start, stop, title: titleEl ? titleEl.textContent : "", desc: descEl ? descEl.textContent : "" });
   }
   for (const k of Object.keys(map)) map[k].sort((a, b) => a.start - b.start);
   return map;
@@ -673,6 +703,7 @@ function renderPlaylistManager(){
     const o = document.createElement("option"); o.value = String(i);
     o.textContent = p.name || (p.kind === "xtream" ? "Xtream" : "M3U"); sel.appendChild(o);
   });
+  renderTvSettings();
 }
 async function initLiveTV(force){
   tvStore();
@@ -685,7 +716,11 @@ async function initLiveTV(force){
   const idx = Number($("tv-active").value || 0);
   const p = tvPlaylists[idx] || tvPlaylists[0];
   const key = playlistM3uUrl(p);
-  if (!force && tvLoadedFor === key) return;
+  if (!force && tvLoadedFor === key){
+    tvRefreshEpg(false); // T4/V9: stale guide refreshes itself on open
+    if (tvView === "list" && tvChannels.length){ renderTV(); if (liveCurrent) tvScrollToPlaying(); }
+    return;
+  }
   tvLoadedFor = key;
   const status = $("tv-status");
   status.textContent = "Loading playlist…";
@@ -697,6 +732,24 @@ async function initLiveTV(force){
     if (p.kind !== "xtream" && parsed.epg) p.epg = parsed.epg;
     status.textContent = tvChannels.length + " channels" + (playlistEpgUrl(p) ? " · loading guide…" : "");
     tvActivePlaylist = p;
+    /* v34 remembered state: land where Jonas left this playlist
+       (category, search, view), else Favorites, else Recents, else
+       the first group. Never All channels unasked. */
+    if (tvRestoredFor !== key){
+      tvRestoredFor = key;
+      const st = tvStateMap[p.name] || null;
+      const groupsNow = [...new Set(tvChannels.map(c => c.group))].sort();
+      if (st && (st.group === "" || st.group === "__fav" || st.group === "__recent" || groupsNow.includes(st.group))) tvGroup = st.group;
+      else if ([...tvFavs].some(k => k.startsWith((p.name || "") + "|"))) tvGroup = "__fav";
+      else if (tvHistory.some(h => h.playlist === p.name)) tvGroup = "__recent";
+      else tvGroup = groupsNow[0] || "";
+      $("tv-search").value = st && st.search ? st.search : "";
+      if (st && (st.view === "guide" || st.view === "list")){
+        tvView = st.view;
+        $("tv-view-list").classList.toggle("selected", tvView === "list");
+        $("tv-view-guide").classList.toggle("selected", tvView === "guide");
+      }
+    }
     renderTvGroups();
     renderTV();
     const epgUrl = playlistEpgUrl(p);
@@ -704,6 +757,7 @@ async function initLiveTV(force){
       try {
         const xml = await fetchTextSmart(epgUrl);
         tvEpg = parseEpg(xml);
+        tvEpgStamp(key);
         status.textContent = tvChannels.length + " channels · guide loaded";
         renderTV();
       } catch (e) { status.textContent = tvChannels.length + " channels · guide could not be loaded (" + e.message + ")"; }
@@ -711,6 +765,8 @@ async function initLiveTV(force){
   } catch (e) {
     status.textContent = "Playlist could not be loaded (" + (e.message || "blocked") + "), directly or through the proxy. Check the playlist details.";
   }
+  renderTvSettings();
+  tvRestoreScroll();
 }
 /* Category rail + favorites, mirroring the native Live TV anatomy:
    Favorites and All channels first, then the playlist's own groups;
@@ -723,30 +779,285 @@ let tvFavs = new Set();
 try { tvFavs = new Set(JSON.parse(localStorage.getItem(TV_FAV_KEY) || "[]")); } catch (e) { /* fresh */ }
 function tvFavKey(c){ return ((tvActivePlaylist && tvActivePlaylist.name) || "") + "|" + c.id; }
 function tvFavsSave(){ localStorage.setItem(TV_FAV_KEY, JSON.stringify([...tvFavs])); }
+
+/* ---------------- Live TV v34: convenience state ----------------
+   History, hidden channels/groups, remembered view state, scroll,
+   buffer preference and the EPG freshness stamp. All localStorage,
+   all keyed by playlist name where the spec asks for per-playlist. */
+let liveCurrent = null, livePrev = null;
+let tvRestoredFor = "";
+let tvFilteredLen = 0;
+
+const TV_HIST_KEY = "homeyo_tv_history";
+let tvHistory = [];
+try { tvHistory = JSON.parse(localStorage.getItem(TV_HIST_KEY) || "[]"); } catch (e) { tvHistory = []; }
+function tvHistorySave(){ localStorage.setItem(TV_HIST_KEY, JSON.stringify(tvHistory)); }
+function tvHistoryAdd(c){
+  if (!c) return;
+  const pl = (tvActivePlaylist && tvActivePlaylist.name) || "";
+  tvHistory = tvHistory.filter(h => !(h.playlist === pl && h.id === c.id));
+  tvHistory.unshift({ playlist: pl, id: c.id, name: c.name, logo: c.logo || "", group: c.group || "", url: c.url });
+  if (tvHistory.length > 30) tvHistory.length = 30;
+  tvHistorySave();
+}
+function tvHistoryFor(){ const pl = (tvActivePlaylist && tvActivePlaylist.name) || ""; return tvHistory.filter(h => h.playlist === pl); }
+
+const TV_HIDDEN_KEY = "homeyo_tv_hidden";
+let tvHidden = new Set();
+try { tvHidden = new Set(JSON.parse(localStorage.getItem(TV_HIDDEN_KEY) || "[]")); } catch (e) { /* fresh */ }
+function tvHiddenSave(){ localStorage.setItem(TV_HIDDEN_KEY, JSON.stringify([...tvHidden])); }
+function tvIsHidden(c){ return tvHidden.has(tvFavKey(c)); }
+
+const TV_HGROUP_KEY = "homeyo_tv_hidden_groups";
+let tvHiddenGroupsMap = {};
+try { tvHiddenGroupsMap = JSON.parse(localStorage.getItem(TV_HGROUP_KEY) || "{}"); } catch (e) { tvHiddenGroupsMap = {}; }
+function tvHiddenGroups(){ const pl = (tvActivePlaylist && tvActivePlaylist.name) || ""; return new Set(tvHiddenGroupsMap[pl] || []); }
+function tvHiddenGroupsSave(set){ const pl = (tvActivePlaylist && tvActivePlaylist.name) || ""; tvHiddenGroupsMap[pl] = [...set]; localStorage.setItem(TV_HGROUP_KEY, JSON.stringify(tvHiddenGroupsMap)); }
+
+const TV_STATE_KEY = "homeyo_tv_state";
+let tvStateMap = {};
+try { tvStateMap = JSON.parse(localStorage.getItem(TV_STATE_KEY) || "{}"); } catch (e) { tvStateMap = {}; }
+function tvStateSave(){
+  const pl = (tvActivePlaylist && tvActivePlaylist.name) || "";
+  if (!pl) return;
+  tvStateMap[pl] = { group: tvGroup, search: $("tv-search").value || "", view: tvView };
+  try { localStorage.setItem(TV_STATE_KEY, JSON.stringify(tvStateMap)); } catch (e) { /* quota */ }
+}
+const TV_LAST_KEY = "homeyo_tv_last";
+let tvLastMap = {};
+try { tvLastMap = JSON.parse(localStorage.getItem(TV_LAST_KEY) || "{}"); } catch (e) { tvLastMap = {}; }
+function tvLastSave(c){
+  const pl = (tvActivePlaylist && tvActivePlaylist.name) || "";
+  if (!pl || !c) return;
+  tvLastMap[pl] = { id: c.id, name: c.name, logo: c.logo || "", group: c.group || "", url: c.url };
+  try { localStorage.setItem(TV_LAST_KEY, JSON.stringify(tvLastMap)); } catch (e) { /* quota */ }
+}
+const TV_SCROLL_KEY = "homeyo_tv_scroll";
+let tvScrollMap = {};
+try { tvScrollMap = JSON.parse(localStorage.getItem(TV_SCROLL_KEY) || "{}"); } catch (e) { tvScrollMap = {}; }
+function tvScrollKey(){ return ((tvActivePlaylist && tvActivePlaylist.name) || "") + "|" + tvGroup; }
+function tvRestoreScroll(){
+  const y = tvScrollMap[tvScrollKey()];
+  if (y) requestAnimationFrame(() => window.scrollTo(0, y));
+}
+function tvScrollToPlaying(){
+  const el = document.querySelector("#tv-list .tv-channel.playing");
+  if (el) el.scrollIntoView({ block: "center" });
+}
+const TV_BUFFER_KEY = "homeyo_tv_buffer";
+function tvBufferPref(){ return localStorage.getItem(TV_BUFFER_KEY) || "normal"; }
+function tvHlsConfig(){
+  const b = tvBufferPref();
+  if (b === "small") return { maxBufferLength: 10, maxMaxBufferLength: 30 };
+  if (b === "large") return { maxBufferLength: 60, maxMaxBufferLength: 300 };
+  return { maxBufferLength: 30, maxMaxBufferLength: 120 };
+}
+const TV_EPG_AT_KEY = "homeyo_tv_epg_at";
+let tvEpgAtMap = {};
+try { tvEpgAtMap = JSON.parse(localStorage.getItem(TV_EPG_AT_KEY) || "{}"); } catch (e) { tvEpgAtMap = {}; }
+function tvEpgStamp(key){ tvEpgAtMap[key] = Date.now(); try { localStorage.setItem(TV_EPG_AT_KEY, JSON.stringify(tvEpgAtMap)); } catch (e) { /* quota */ } }
+let tvEpgBusy = false;
+async function tvRefreshEpg(force){
+  const p = tvActivePlaylist;
+  if (!p || tvEpgBusy) return;
+  const epgUrl = playlistEpgUrl(p);
+  if (!epgUrl) return;
+  const key = playlistM3uUrl(p);
+  if (!force && Date.now() - (tvEpgAtMap[key] || 0) < 6 * 3600000) return;
+  tvEpgBusy = true;
+  try {
+    const xml = await fetchTextSmart(epgUrl);
+    tvEpg = parseEpg(xml);
+    tvEpgStamp(key);
+    if (!$("section-livetv").hidden) renderTV();
+  } catch (e) { /* keep the guide we have */ }
+  tvEpgBusy = false;
+}
+
+/* Toast + bottom sheet (V6/V3): every favorite/hide tap confirms. */
+let tvToastTimer = null;
+function tvToast(msg){
+  const t = $("tv-toast"); if (!t) return;
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(tvToastTimer);
+  tvToastTimer = setTimeout(() => { t.hidden = true; }, 2200);
+}
+function tvSheetOpen(build){
+  const body = $("tv-sheet-body"); body.innerHTML = "";
+  build(body);
+  $("tv-sheet").hidden = false;
+}
+function tvSheetClose(){ $("tv-sheet").hidden = true; }
+function tvSheetBtn(label, primary, fn){
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "btn " + (primary ? "btn-primary" : "btn-ghost") + " tv-sheet-btn";
+  b.textContent = label;
+  b.addEventListener("click", () => { tvSheetClose(); if (fn) fn(); });
+  return b;
+}
+function tvSheetTitle(text, sub){
+  const wrap = document.createElement("div");
+  const t = document.createElement("div"); t.className = "tv-sheet-title"; t.textContent = text;
+  wrap.appendChild(t);
+  if (sub){ const s = document.createElement("div"); s.className = "muted"; s.textContent = sub; wrap.appendChild(s); }
+  return wrap;
+}
+$("tv-sheet-backdrop").addEventListener("click", tvSheetClose);
+function openChannelSheet(c){
+  tvSheetOpen((body) => {
+    const { cur, next } = nowNext(c.id);
+    let sub = "";
+    if (cur) sub = "Now: " + cur.title + " · until " + fmtClock(cur.stop);
+    if (next) sub += (sub ? "   " : "") + "Next: " + next.title + " " + fmtClock(next.start);
+    body.appendChild(tvSheetTitle(c.name, sub || c.group || ""));
+    body.appendChild(tvSheetBtn("▶ Play", true, () => playLive(c)));
+    const k = tvFavKey(c);
+    body.appendChild(tvSheetBtn(tvFavs.has(k) ? "★ Remove from Favorites" : "☆ Add to Favorites", false, () => {
+      if (tvFavs.has(k)) tvFavs.delete(k); else tvFavs.add(k);
+      tvFavsSave();
+      tvToast(tvFavs.has(k) ? "Added to Favorites" : "Removed from Favorites");
+      renderTV();
+    }));
+    body.appendChild(tvSheetBtn("Hide channel", false, () => {
+      tvHidden.add(k); tvHiddenSave();
+      tvToast("Channel hidden");
+      renderTV(); renderTvSettings();
+    }));
+    if (c.group) body.appendChild(tvSheetBtn("Hide group: " + c.group, false, () => {
+      const set = tvHiddenGroups(); set.add(c.group); tvHiddenGroupsSave(set);
+      if (tvGroup === c.group) tvGroup = "";
+      tvToast("Group hidden");
+      renderTvGroups(); renderTV(); renderTvSettings();
+    }));
+    body.appendChild(tvSheetBtn("Cancel", false, null));
+  });
+}
+function openProgramSheet(c, p){
+  tvSheetOpen((body) => {
+    body.appendChild(tvSheetTitle(p.title || "Program", c.name + " · " + fmtClock(p.start) + " - " + fmtClock(p.stop)));
+    if (p.desc){ const d = document.createElement("p"); d.className = "muted"; d.textContent = p.desc; body.appendChild(d); }
+    body.appendChild(tvSheetBtn("▶ Play " + c.name, true, () => playLive(c)));
+    body.appendChild(tvSheetBtn("Close", false, null));
+  });
+}
+/* Live TV settings panel (in the Playlists sheet): buffer size (V8),
+   per-group visibility (V7), hidden-channel manager (V3). */
+function renderTvSettings(){
+  const buf = $("tv-buffer");
+  if (buf){
+    if (!buf.dataset.wired){
+      buf.dataset.wired = "1";
+      buf.addEventListener("change", () => { localStorage.setItem(TV_BUFFER_KEY, buf.value); tvToast("Buffer: " + buf.options[buf.selectedIndex].text); });
+    }
+    buf.value = tvBufferPref();
+  }
+  const gt = $("tv-group-toggles");
+  if (gt){
+    gt.innerHTML = "";
+    if (!tvActivePlaylist || !tvChannels.length){
+      gt.innerHTML = '<p class="muted">Load a playlist first.</p>';
+    } else {
+      const hiddenG = tvHiddenGroups();
+      for (const g of [...new Set(tvChannels.map(c => c.group))].sort()){
+        const row = document.createElement("label");
+        row.className = "tv-setrow";
+        const cb = document.createElement("input");
+        cb.type = "checkbox"; cb.checked = !hiddenG.has(g);
+        cb.addEventListener("change", () => {
+          const set = tvHiddenGroups();
+          if (cb.checked) set.delete(g); else set.add(g);
+          tvHiddenGroupsSave(set);
+          if (!cb.checked && tvGroup === g) tvGroup = "";
+          tvToast(cb.checked ? "Group shown" : "Group hidden");
+          renderTvGroups(); renderTV();
+        });
+        const span = document.createElement("span"); span.textContent = g;
+        row.appendChild(cb); row.appendChild(span);
+        gt.appendChild(row);
+      }
+    }
+  }
+  const hl = $("tv-hidden-list");
+  if (hl){
+    hl.innerHTML = "";
+    const pl = (tvActivePlaylist && tvActivePlaylist.name) || "";
+    const mine = [...tvHidden].filter(k => k.startsWith(pl + "|"));
+    if (!mine.length) hl.innerHTML = '<p class="muted">No hidden channels.</p>';
+    for (const k of mine){
+      const id = k.slice(pl.length + 1);
+      const c = tvChannels.find(x => x.id === id);
+      const row = document.createElement("div"); row.className = "tv-setrow";
+      const span = document.createElement("span"); span.textContent = c ? c.name : id;
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "btn btn-ghost sm"; b.textContent = "Unhide";
+      b.addEventListener("click", () => { tvHidden.delete(k); tvHiddenSave(); tvToast("Channel is back in the list"); renderTV(); renderTvSettings(); });
+      row.appendChild(span); row.appendChild(b);
+      hl.appendChild(row);
+    }
+  }
+}
+/* One scroll listener for Live TV: remember position per category and
+   grow the rendered page as the bottom approaches. */
+let tvScrollTick = false;
+window.addEventListener("scroll", () => {
+  if ($("section-livetv").hidden || tvView !== "list" || !tvActivePlaylist) return;
+  tvScrollMap[tvScrollKey()] = window.scrollY || 0;
+  if (!tvScrollTick){
+    tvScrollTick = true;
+    setTimeout(() => { tvScrollTick = false; try { localStorage.setItem(TV_SCROLL_KEY, JSON.stringify(tvScrollMap)); } catch (e) { /* quota */ } }, 400);
+  }
+  const list = $("tv-list");
+  if (list && tvRenderedCount > 0 && tvRenderedCount < tvFilteredLen && list.getBoundingClientRect().bottom < window.innerHeight + 900){
+    tvPage++; renderList();
+  }
+}, { passive: true });
 function renderTvGroups(){
   const wrap = $("tv-groups"); if (!wrap) return;
   wrap.innerHTML = "";
-  const items = [{ v: "", label: "All channels" }, { v: "__fav", label: "★ Favorites" }];
-  for (const g of [...new Set(tvChannels.map(c => c.group))].sort()) items.push({ v: g, label: g });
+  /* v34 order (spec §1): Favorites, Recents, the playlist's groups,
+     All channels last. Hidden groups (V7) leave the rail entirely. */
+  const hiddenG = tvHiddenGroups();
+  const items = [{ v: "__fav", label: "★ Favorites" }, { v: "__recent", label: "↻ Recents" }];
+  for (const g of [...new Set(tvChannels.map(c => c.group))].sort()) if (!hiddenG.has(g)) items.push({ v: g, label: g });
+  items.push({ v: "", label: "All channels" });
+  if (tvGroup && !items.some(it => it.v === tvGroup)) tvGroup = "";
   for (const it of items){
     const b = document.createElement("button");
     b.type = "button"; b.className = "tv-gitem" + (tvGroup === it.v ? " selected" : "");
     b.textContent = it.label;
-    b.addEventListener("click", () => { tvGroup = it.v; renderTvGroups(); renderTV(); });
+    b.addEventListener("click", () => { tvGroup = it.v; tvStateSave(); renderTvGroups(); renderTV(); });
     wrap.appendChild(b);
   }
 }
 function tvFiltered(){
   const q = ($("tv-search").value || "").toLowerCase();
+  const match = (c) => {
+    if (!q) return true;
+    if (c.name.toLowerCase().includes(q)) return true;
+    const { cur } = nowNext(c.id); // search also matches the current program title
+    return !!(cur && cur.title && cur.title.toLowerCase().includes(q));
+  };
+  if (tvGroup === "__recent"){
+    const out = [];
+    for (const h of tvHistoryFor()){
+      const c = tvChannels.find(x => x.id === h.id);
+      if (c && !tvIsHidden(c) && match(c)) out.push(c);
+    }
+    return out;
+  }
   return tvChannels.filter(c => {
+    if (tvIsHidden(c)) return false;
     if (tvGroup === "__fav" && !tvFavs.has(tvFavKey(c))) return false;
     if (tvGroup && tvGroup !== "__fav" && c.group !== tvGroup) return false;
-    return !q || c.name.toLowerCase().includes(q);
+    return match(c);
   });
 }
 function channelRow(c, num){
   const row = document.createElement("div");
   row.className = "tv-channel";
+  row.dataset.cid = String(c.id); row.dataset.curl = c.url || "";
+  const isPlaying = !!(liveCurrent && liveCurrent.id === c.id && liveCurrent.url === c.url);
+  if (isPlaying) row.classList.add("playing");
   const numEl = document.createElement("div"); numEl.className = "tv-num"; numEl.textContent = num;
   row.appendChild(numEl);
   if (c.logo){ const img = document.createElement("img"); img.loading = "lazy"; img.src = c.logo; img.alt = ""; row.appendChild(img); }
@@ -754,6 +1065,7 @@ function channelRow(c, num){
   const nm = document.createElement("div"); nm.className = "nm"; nm.textContent = c.name;
   const badge = (c.name.match(/\b(FHD|UHD|4K|HD|SD)\b/i) || [])[1];
   if (badge){ const bd = document.createElement("span"); bd.className = "tv-badge"; bd.textContent = badge.toUpperCase(); nm.appendChild(bd); }
+  if (isPlaying){ const tag = document.createElement("span"); tag.className = "tv-playing-tag"; tag.textContent = "Playing"; nm.appendChild(tag); }
   wrap.appendChild(nm);
   const { cur, next } = nowNext(c.id);
   if (cur){
@@ -779,28 +1091,161 @@ function channelRow(c, num){
     const k = tvFavKey(c);
     if (tvFavs.has(k)) tvFavs.delete(k); else tvFavs.add(k);
     tvFavsSave();
+    tvToast(tvFavs.has(k) ? "Added to Favorites" : "Removed from Favorites");
     if (tvGroup === "__fav") renderTV();
     else { star.textContent = tvFavs.has(k) ? "★" : "☆"; star.classList.toggle("on", tvFavs.has(k)); }
   });
   row.appendChild(star);
-  row.addEventListener("click", () => playLive(c));
+  /* Tap plays. Long-press (or right-click) opens the channel sheet
+     (V3): Play, Favorite, Hide channel, Hide group. A press that turns
+     into a scroll cancels, and the click after a long-press is eaten. */
+  let pressTimer = null, pressed = false, pressX = 0, pressY = 0;
+  row.addEventListener("pointerdown", (e) => {
+    pressed = false; pressX = e.clientX; pressY = e.clientY;
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(() => { pressed = true; openChannelSheet(c); }, 550);
+  });
+  row.addEventListener("pointermove", (e) => {
+    if (Math.abs(e.clientX - pressX) > 10 || Math.abs(e.clientY - pressY) > 10) clearTimeout(pressTimer);
+  });
+  ["pointerup", "pointercancel", "pointerleave"].forEach(ev => row.addEventListener(ev, () => clearTimeout(pressTimer)));
+  row.addEventListener("contextmenu", (e) => { e.preventDefault(); clearTimeout(pressTimer); openChannelSheet(c); });
+  row.addEventListener("click", () => { if (pressed){ pressed = false; return; } playLive(c); });
   return row;
 }
 function renderTV(){
   if (tvView === "guide") renderGuide(); else renderList();
 }
+let tvPage = 0, tvRenderedCount = 0, tvFilterKey = "";
+const TV_PAGE_SIZE = 400;
 function renderList(){
   $("tv-guide").hidden = true; $("tv-list").hidden = false;
-  const list = $("tv-list"); list.innerHTML = "";
+  const list = $("tv-list");
   const chans = tvFiltered();
-  chans.slice(0, 600).forEach((c, i) => list.appendChild(channelRow(c, i + 1)));
-  if (!chans.length){ list.innerHTML = '<p class="muted">No channels match.</p>'; }
+  tvFilteredLen = chans.length;
+  const fk = tvGroup + "|" + ($("tv-search").value || "") + "|" + chans.length + "|" + ((tvActivePlaylist && tvActivePlaylist.name) || "");
+  if (fk !== tvFilterKey){ tvFilterKey = fk; tvPage = 0; tvRenderedCount = 0; list.innerHTML = ""; }
+  const upto = Math.min(chans.length, (tvPage + 1) * TV_PAGE_SIZE);
+  if (!chans.length){
+    list.innerHTML = '<p class="muted">No channels match.</p>';
+  } else {
+    for (let i = tvRenderedCount; i < upto; i++) list.appendChild(channelRow(chans[i], i + 1));
+  }
+  tvRenderedCount = upto;
+  /* Keep the playing outline right even when the rows were not rebuilt. */
+  if (liveCurrent){
+    list.querySelectorAll(".tv-channel.playing").forEach(r => {
+      if (r.dataset.cid !== String(liveCurrent.id) || r.dataset.curl !== (liveCurrent.url || "")) r.classList.remove("playing");
+    });
+    list.querySelectorAll(".tv-channel").forEach(r => {
+      if (r.dataset.cid === String(liveCurrent.id) && r.dataset.curl === (liveCurrent.url || "")) r.classList.add("playing");
+    });
+  }
+  const cnt = $("tv-count");
+  if (cnt){ cnt.hidden = !chans.length; cnt.textContent = chans.length ? "Showing " + tvRenderedCount + " of " + chans.length + " channels" : ""; }
+  updateTvResume();
+}
+function updateTvResume(){
+  const wrap = $("tv-resume"), btn = $("tv-resume-btn");
+  if (!wrap || !btn) return;
+  const pl = (tvActivePlaylist && tvActivePlaylist.name) || "";
+  const last = pl ? tvLastMap[pl] : null;
+  if (!last){ wrap.hidden = true; return; }
+  wrap.hidden = false;
+  btn.textContent = "▶ Resume " + last.name;
+  btn.onclick = () => {
+    const c = tvChannels.find(x => x.id === last.id) || last;
+    playLive(c);
+  };
+}
+/* Guide preview pane (V1, wide screens only): plays the focused
+   channel muted in the guide header. Uses its own Hls instance and
+   the same candidate chain as the main player, and never runs while
+   the main player is busy (panels cap concurrent connections). */
+let gpHls = null, gpChannel = null;
+function stopGuidePreview(){
+  if (gpHls){ gpHls.destroy(); gpHls = null; }
+  const v = $("gp-video");
+  if (v){ v.oncanplay = null; v.onerror = null; v.removeAttribute("src"); v.load(); }
+  gpChannel = null;
+}
+function gpTry(video, cand, sbToken){
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (ok) => { if (!done){ done = true; clearTimeout(t); resolve(ok); } };
+    const t = setTimeout(() => finish(false), 7000);
+    if (/\.m3u8(\?|#|$)/i.test(cand.url) && window.Hls && Hls.isSupported()){
+      const cfg = tvHlsConfig();
+      let src = cand.url;
+      if (cand.proxy){
+        src = PROXY_URL + "?url=" + encodeURIComponent(cand.url);
+        cfg.xhrSetup = (xhr) => {
+          xhr.setRequestHeader("Authorization", "Bearer " + sbToken);
+          xhr.setRequestHeader("apikey", SUPABASE_ANON_KEY);
+        };
+      }
+      gpHls = new Hls(cfg); gpHls.loadSource(src); gpHls.attachMedia(video);
+      gpHls.on(Hls.Events.MANIFEST_PARSED, () => { video.play().catch(() => {}); finish(true); });
+      gpHls.on(Hls.Events.ERROR, (_e, d) => { if (d && d.fatal) finish(false); });
+    } else if (!cand.proxy){
+      video.src = cand.url;
+      video.oncanplay = () => finish(true);
+      video.onerror = () => finish(false);
+      video.play().catch(() => {});
+    } else finish(false);
+  });
+}
+async function gpLoad(c){
+  const video = $("gp-video");
+  if (!video) return;
+  gpChannel = c;
+  const nameEl = $("gp-name"), progEl = $("gp-prog");
+  if (nameEl) nameEl.textContent = c.name;
+  const { cur } = nowNext(c.id);
+  if (progEl) progEl.textContent = (cur ? cur.title + " · until " + fmtClock(cur.stop) : "") + (liveCurrent ? " (main player is busy; Play switches it)" : "");
+  if (gpHls){ gpHls.destroy(); gpHls = null; }
+  video.oncanplay = null; video.onerror = null;
+  video.removeAttribute("src"); video.load();
+  if (liveCurrent) return;
+  let sbToken = "";
+  try { const { data } = await client.auth.getSession(); sbToken = data && data.session ? data.session.access_token : ""; } catch (e) { /* proxy attempt will fail over */ }
+  for (const cand of liveCandidates(c)){
+    if (gpChannel !== c) return; // a newer focus took the pane
+    const ok = await gpTry(video, cand, sbToken);
+    if (ok) return;
+    if (gpHls){ gpHls.destroy(); gpHls = null; }
+  }
 }
 function renderGuide(){
+  stopGuidePreview();
   $("tv-list").hidden = true;
   const guide = $("tv-guide"); guide.hidden = false; guide.innerHTML = "";
-  const chans = tvFiltered().filter(c => (tvEpg[c.id] || []).length).slice(0, 80);
-  if (!chans.length){ guide.innerHTML = '<p class="muted">No guide data for these channels yet.</p>'; return; }
+  const all = tvFiltered();
+  const chans = all.filter(c => (tvEpg[c.id] || []).length).slice(0, 200);
+  const head = document.createElement("div"); head.className = "guide-head";
+  const plKey = tvActivePlaylist ? playlistM3uUrl(tvActivePlaylist) : "";
+  const at = plKey ? tvEpgAtMap[plKey] : 0;
+  const stamp = document.createElement("span"); stamp.className = "muted";
+  stamp.textContent = (at ? "Guide updated " + fmtClock(new Date(at)) : "Guide not loaded yet") + " · Showing " + chans.length + " of " + all.length + " channels";
+  const ref = document.createElement("button"); ref.type = "button"; ref.className = "btn btn-ghost guide-refresh"; ref.textContent = "↻ Refresh";
+  ref.addEventListener("click", () => tvRefreshEpg(true));
+  head.appendChild(stamp); head.appendChild(ref);
+  guide.appendChild(head);
+  const wide = window.matchMedia("(min-width: 900px)").matches;
+  if (wide){
+    const previewBox = document.createElement("div"); previewBox.className = "guide-preview";
+    const vid = document.createElement("video");
+    vid.id = "gp-video"; vid.muted = true; vid.playsInline = true; vid.setAttribute("playsinline", "");
+    const info = document.createElement("div"); info.className = "gp-info";
+    const gn = document.createElement("div"); gn.id = "gp-name"; gn.className = "gp-name";
+    const gprog = document.createElement("div"); gprog.id = "gp-prog"; gprog.className = "muted";
+    const gp = document.createElement("button"); gp.type = "button"; gp.className = "btn btn-primary"; gp.textContent = "▶ Play channel";
+    gp.addEventListener("click", () => { if (gpChannel) playLive(gpChannel); });
+    info.appendChild(gn); info.appendChild(gprog); info.appendChild(gp);
+    previewBox.appendChild(vid); previewBox.appendChild(info);
+    guide.appendChild(previewBox);
+  }
+  if (!chans.length){ const m = document.createElement("p"); m.className = "muted"; m.textContent = "No guide data for these channels yet."; guide.appendChild(m); return; }
   const now = new Date();
   const winStart = new Date(now); winStart.setMinutes(0, 0, 0);
   const HOURS = 6, PPM = 3; // px per minute
@@ -827,6 +1272,7 @@ function renderGuide(){
     const chan = document.createElement("div"); chan.className = "guide-chan";
     if (c.logo){ const img = document.createElement("img"); img.loading = "lazy"; img.src = c.logo; img.alt = ""; chan.appendChild(img); }
     chan.appendChild(document.createTextNode(c.name));
+    chan.addEventListener("click", () => gpLoad(c)); // focus the preview pane (wide screens)
     const track = document.createElement("div"); track.className = "guide-track";
     for (const p of tvEpg[c.id]){
       if (p.stop < winStart || p.start > new Date(winStart.getTime() + HOURS * 3600000)) continue;
@@ -836,12 +1282,13 @@ function renderGuide(){
       b.style.width = Math.max(44, (p.stop - p.start) / 60000 * PPM - 4) + "px";
       b.textContent = p.title + "  " + fmtClock(p.start);
       b.title = p.title + " · " + fmtClock(p.start) + " - " + fmtClock(p.stop);
-      b.addEventListener("click", () => playLive(c));
+      b.addEventListener("click", () => openProgramSheet(c, p)); // info first, Play inside (audit #7)
       track.appendChild(b);
     }
     row.appendChild(chan); row.appendChild(track); inner.appendChild(row);
   }
   wrap.appendChild(inner); guide.appendChild(wrap);
+  if (wide && chans.length) gpLoad(chans[0]);
 }
 /* Stream URL candidates, tried in order. Xtream panels hand out .ts
    URLs (rewritten to .m3u8, the same streams over HLS) and sometimes
@@ -891,24 +1338,79 @@ function liveFailMsg(url){
   if (url.startsWith("http://")) return "This channel could not be played, even through the proxy. The panel may be down, out of connections, or refusing the stream right now.";
   return "This channel's stream could not be played in the browser. The server may refuse browser playback or use a format the browser cannot decode; the native app is the fallback for this one.";
 }
+/* Info banner: shown on channel start and on every surf, with the
+   channel logo/name and now/next. Auto-fades after 5s, except the
+   failure message, which stays (CH+/CH- keep working, spec check 10). */
+let liveBannerTimer = null;
+function liveBannerShow(c, msg){
+  const b = $("live-banner"); if (!b) return;
+  const logo = $("live-banner-logo");
+  if (c.logo){ logo.src = c.logo; logo.hidden = false; } else logo.hidden = true;
+  $("live-banner-name").textContent = c.name;
+  const nowEl = $("live-banner-now"), nextEl = $("live-banner-next");
+  const progWrap = $("live-banner-progwrap"), prog = $("live-banner-prog");
+  let sticky = false;
+  if (msg){
+    nowEl.textContent = msg; nextEl.textContent = ""; progWrap.hidden = true;
+    sticky = msg.indexOf("Could not play") === 0;
+  } else {
+    const { cur, next } = nowNext(c.id);
+    if (cur){
+      nowEl.textContent = cur.title + " · " + fmtClock(cur.start) + " - " + fmtClock(cur.stop);
+      progWrap.hidden = false;
+      prog.style.width = Math.max(0, Math.min(100, (Date.now() - cur.start.getTime()) / (cur.stop.getTime() - cur.start.getTime()) * 100)) + "%";
+    } else { nowEl.textContent = ""; progWrap.hidden = true; }
+    nextEl.textContent = next ? "Next: " + next.title + " · " + fmtClock(next.start) : "";
+  }
+  b.hidden = false;
+  b.classList.remove("dim");
+  clearTimeout(liveBannerTimer);
+  if (!sticky) liveBannerTimer = setTimeout(() => { b.classList.add("dim"); }, 5000);
+}
 async function playLive(c){
   const overlay = $("player-overlay"), video = $("player");
   if (hls){ hls.destroy(); hls = null; }
+  stopGuidePreview();
+  overlay.classList.remove("mini"); video.controls = true;
+  $("live-mini-close").hidden = true;
+  $("live-list-panel").hidden = true;
   currentPlay = null;
   video.removeAttribute("src"); video.load(); playerNote("");
   overlay.hidden = false;
   $("player-title").textContent = c.name;
+  $("player-close").textContent = "▾ Minimize";
+  $("player-live-tools").hidden = false;
+  $("live-ch-btns").hidden = false;
+  if (liveCurrent && liveCurrent.id !== c.id) livePrev = liveCurrent;
+  liveCurrent = c;
+  tvHistoryAdd(c); tvLastSave(c);
+  liveBannerShow(c, "Loading…");
+  if (!$("section-livetv").hidden) renderTV();
   let sbToken = "";
   try { const { data } = await client.auth.getSession(); sbToken = data && data.session ? data.session.access_token : ""; } catch (e) { /* proxy attempt will fail over */ }
   const candidates = liveCandidates(c);
-  let idx = 0, settled = false;
+  let idx = 0, settled = false, goodIdx = -1, failoverUsed = false;
   const errs = [];
   if (!(window.Hls && Hls.isSupported())) errs.push("hls.js unsupported in this browser");
   const fail = () => {
-    if (settled) return;
+    if (settled){
+      /* N1 silent failover: playback had started, then died. Try the
+         next candidate (or reload the good one) once, no prompt. */
+      if (!failoverUsed){
+        failoverUsed = true;
+        settled = false;
+        idx = (goodIdx + 1 < candidates.length) ? goodIdx + 1 : goodIdx;
+        liveBannerShow(c, "Stream dropped, switching source…");
+        attempt();
+      } else {
+        playerNote(liveFailMsg(candidates[0].url) + (errs.length ? " [" + errs.join(" | ").slice(0, 400) + "]" : ""));
+        liveBannerShow(c, "Could not play this channel. CH+ still works.");
+      }
+      return;
+    }
     idx++;
     if (idx < candidates.length) attempt();
-    else { settled = true; playerNote(liveFailMsg(candidates[0].url) + (errs.length ? " [" + errs.join(" | ").slice(0, 400) + "]" : "")); }
+    else { settled = true; playerNote(liveFailMsg(candidates[0].url) + (errs.length ? " [" + errs.join(" | ").slice(0, 400) + "]" : "")); liveBannerShow(c, "Could not play this channel. CH+ still works."); }
   };
   const attempt = () => {
     const cand = candidates[idx];
@@ -916,7 +1418,7 @@ async function playLive(c){
     video.onerror = null; video.oncanplay = null;
     video.removeAttribute("src"); video.load();
     if (/\.m3u8(\?|#|$)/i.test(cand.url) && window.Hls && Hls.isSupported()){
-      const cfg = {};
+      const cfg = tvHlsConfig();
       let src = cand.url;
       if (cand.proxy){
         src = PROXY_URL + "?url=" + encodeURIComponent(cand.url);
@@ -933,16 +1435,92 @@ async function playLive(c){
           fail();
         }
       });
-      hls.on(Hls.Events.MANIFEST_PARSED, () => { settled = true; playerNote(""); });
+      hls.on(Hls.Events.MANIFEST_PARSED, () => { settled = true; goodIdx = idx; playerNote(""); liveBannerShow(c); });
     } else if (!cand.proxy) {
       video.src = cand.url;
       video.onerror = () => { errs.push("try " + (idx + 1) + ": video error " + (video.error ? video.error.code : "?")); fail(); };
-      video.oncanplay = () => { settled = true; playerNote(""); };
+      video.oncanplay = () => { settled = true; goodIdx = idx; playerNote(""); liveBannerShow(c); };
     } else { errs.push("try " + (idx + 1) + " proxy: skipped, hls unsupported"); fail(); return; }
     video.play().catch(() => { /* user can press play */ });
   };
   attempt();
 }
+/* Channel surfing inside the player: CH buttons, swipe, keys, and the
+   Channels overlay list (with the History row, V4) over the video. */
+function surfChannel(dir){
+  if (!liveCurrent) return;
+  const list = tvFiltered();
+  if (list.length < 2) return;
+  const i = list.findIndex(x => x.id === liveCurrent.id && x.url === liveCurrent.url);
+  if (i === -1){ playLive(dir > 0 ? list[0] : list[list.length - 1]); return; }
+  playLive(list[(i + dir + list.length) % list.length]);
+}
+function closeLiveList(){ const p = $("live-list-panel"); if (p) p.hidden = true; }
+function openLiveList(){
+  const panel = $("live-list-panel"); if (!panel) return;
+  const hist = tvHistoryFor().slice(0, 12);
+  const hw = $("live-history-wrap"), hr = $("live-history-row");
+  hr.innerHTML = "";
+  hw.hidden = !hist.length;
+  for (const h of hist){
+    const t = document.createElement("button");
+    t.type = "button"; t.className = "live-hist-tile";
+    if (h.logo){ const img = document.createElement("img"); img.src = h.logo; img.alt = ""; t.appendChild(img); }
+    const s = document.createElement("span"); s.textContent = h.name; t.appendChild(s);
+    t.addEventListener("click", () => {
+      closeLiveList();
+      playLive(tvChannels.find(x => x.id === h.id) || h);
+    });
+    hr.appendChild(t);
+  }
+  const rows = $("live-list-rows"); rows.innerHTML = "";
+  const chans = tvFiltered().slice(0, 600);
+  chans.forEach((c, i) => {
+    const r = channelRow(c, i + 1);
+    r.addEventListener("click", () => closeLiveList());
+    rows.appendChild(r);
+  });
+  if (!chans.length) rows.innerHTML = '<p class="muted">No channels in this view.</p>';
+  panel.hidden = false;
+  const cur = rows.querySelector(".tv-channel.playing");
+  if (cur) cur.scrollIntoView({ block: "center" });
+}
+$("live-ch-up").addEventListener("click", () => surfChannel(1));
+$("live-ch-down").addEventListener("click", () => surfChannel(-1));
+$("player-channels").addEventListener("click", openLiveList);
+$("live-list-close").addEventListener("click", closeLiveList);
+$("player-last").addEventListener("click", () => { if (livePrev) playLive(livePrev); });
+$("live-mini-close").addEventListener("click", (e) => { e.stopPropagation(); stopPlayer(); });
+$("player-overlay").addEventListener("click", () => {
+  const ov = $("player-overlay");
+  if (ov.classList.contains("mini")){
+    ov.classList.remove("mini");
+    $("player").controls = true;
+    $("live-mini-close").hidden = true;
+  }
+});
+let tvTouch = null;
+$("player").addEventListener("touchstart", (e) => {
+  if (!liveCurrent) return;
+  const t = e.changedTouches[0];
+  tvTouch = { x: t.clientX, y: t.clientY };
+}, { passive: true });
+$("player").addEventListener("touchend", (e) => {
+  if (!liveCurrent || !tvTouch) return;
+  const t = e.changedTouches[0];
+  const dx = t.clientX - tvTouch.x, dy = t.clientY - tvTouch.y;
+  tvTouch = null;
+  if (Math.abs(dy) > 60 && Math.abs(dy) > Math.abs(dx) * 1.5) surfChannel(dy < 0 ? 1 : -1); // swipe up = next
+}, { passive: true });
+document.addEventListener("keydown", (e) => {
+  const ov = $("player-overlay");
+  if (!liveCurrent || ov.hidden || ov.classList.contains("mini")) return;
+  if (e.key === "ArrowDown"){ e.preventDefault(); surfChannel(1); }
+  else if (e.key === "ArrowUp"){ e.preventDefault(); surfChannel(-1); }
+  else if (e.key === "ArrowRight"){ openLiveList(); }
+  else if (e.key === "ArrowLeft"){ closeLiveList(); }
+  else if (e.key === "Escape"){ if (!$("live-list-panel").hidden) closeLiveList(); else minimizeLivePlayer(); }
+});
 $("tv-kind").addEventListener("change", () => {
   const xt = $("tv-kind").value === "xtream";
   $("tv-m3u-fields").hidden = xt; $("tv-xtream-fields").hidden = !xt;
@@ -984,9 +1562,9 @@ $("tv-add-form").addEventListener("submit", async (e) => {
   initLiveTV(true);
 });
 $("tv-active").addEventListener("change", () => { tvLoadedFor = ""; initLiveTV(true); });
-$("tv-search").addEventListener("input", renderTV);
-$("tv-view-list").addEventListener("click", () => { tvView = "list"; $("tv-view-list").classList.add("selected"); $("tv-view-guide").classList.remove("selected"); renderTV(); });
-$("tv-view-guide").addEventListener("click", () => { tvView = "guide"; $("tv-view-guide").classList.add("selected"); $("tv-view-list").classList.remove("selected"); renderTV(); });
+$("tv-search").addEventListener("input", () => { renderTV(); tvStateSave(); });
+$("tv-view-list").addEventListener("click", () => { tvView = "list"; $("tv-view-list").classList.add("selected"); $("tv-view-guide").classList.remove("selected"); tvStateSave(); renderTV(); });
+$("tv-view-guide").addEventListener("click", () => { tvView = "guide"; $("tv-view-guide").classList.add("selected"); $("tv-view-list").classList.remove("selected"); tvStateSave(); renderTV(); });
 $("tv-manage").addEventListener("click", () => { $("tv-main").hidden = true; $("tv-setup").hidden = false; renderPlaylistManager(); });
 
 /* ---------------- OneTube (W3) ----------------
